@@ -1,0 +1,51 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --neon: #00ff66;
+  --neon-dim: #00e65a;
+  --bg: #000000;
+}
+
+html,
+body {
+  height: 100%;
+  background: var(--bg);
+  color: #e8ffe8;
+}
+
+body {
+  font-family: var(--font-geist, "Pretendard"), system-ui, -apple-system, sans-serif;
+}
+
+/* 스크롤바 */
+::-webkit-scrollbar {
+  width: 6px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 255, 102, 0.25);
+  border-radius: 3px;
+}
+
+@layer components {
+  .panel-glass {
+    @apply rounded-2xl border border-surface-border bg-surface-panel backdrop-blur-md;
+    box-shadow: inset 0 0 0 1px rgba(0, 255, 102, 0.06),
+      0 0 32px rgba(0, 255, 102, 0.06);
+  }
+
+  .btn-neon {
+    @apply rounded-xl bg-neon px-5 py-2.5 font-semibold text-black transition hover:bg-neon-dim;
+    box-shadow: 0 0 20px rgba(0, 255, 102, 0.45);
+  }
+
+  .btn-ghost-neon {
+    @apply rounded-xl border border-neon/40 bg-black/40 px-4 py-2 text-sm text-neon transition hover:border-neon hover:shadow-neon-sm;
+  }
+
+  .input-pill {
+    @apply flex h-14 w-full items-center gap-3 rounded-full border border-neon/25 bg-black/60 px-5 text-sm text-gray-300 backdrop-blur-sm;
+    box-shadow: inset 0 0 24px rgba(0, 255, 102, 0.04);
+  }
+}
