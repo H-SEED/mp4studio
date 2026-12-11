@@ -279,7 +279,7 @@ export function VideoPlayer({
     <div className="relative mx-auto w-full max-w-5xl px-4">
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="min-w-[7rem]">
-          {hasEdited && videoSrc ? (
+          {videoSrc ? (
             <button
               type="button"
               onClick={onDownload}

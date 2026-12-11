@@ -23,6 +23,8 @@ export interface EditItem {
   fontSize?: number;
   startTime: number;
   endTime: number;
+  /** base64 PNG (알파), FFmpeg overlay용 */
+  overlayPng?: string;
 }
 
 export type SplitLayoutType = "1" | "2h" | "2v" | "3" | "4" | "pip";

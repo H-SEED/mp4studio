@@ -10,10 +10,12 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 from app.schemas import ExportRequest, ExportResponse, ExtractRequest, ExtractResponse
-from app.services.encoder_ffmpeg import render_edited_video, safe_filename
+from app.services.encoder_ffmpeg import probe_duration_sec, render_edited_video, safe_filename
+from app.services.export_source import materialize_source_mp4
+from app.services.packager_bento4 import optimize_with_bento4
 from app.services.extractor import extract_video_info, get_session
 from app.services.stream_merge import iter_hls_remux, iter_merged_mp4
 from app.services.hls_proxy import (
@@ -24,7 +26,7 @@ from app.services.hls_proxy import (
     session_request_headers,
 )
 
-EXPORT_JOBS: Dict[str, str] = {}
+EXPORT_JOBS: Dict[str, Dict[str, str]] = {}
 
 app = FastAPI(title="Video Editor API", version="1.0.0")
 
@@ -359,13 +361,6 @@ async def api_stream(video_id: str, request: Request):
         )
 
 
-def _session_export_input_url(session) -> str:
-    base = api_public_origin.rstrip("/")
-    if session.stream_kind == "hls" and not session.remux_hls_url:
-        return f"{base}/api/hls/{session.video_id}/index.m3u8"
-    return f"{base}/api/stream/{session.video_id}"
-
-
 @app.post("/api/export", response_model=ExportResponse)
 def api_export(body: ExportRequest):
     session = get_session(body.video_id)
@@ -376,17 +371,35 @@ def api_export(body: ExportRequest):
     work_dir = tempfile.mkdtemp(prefix="video_export_")
 
     try:
-        input_url = _session_export_input_url(session)
-        max_dur = int(session.duration or 120) + 5
-        output_path = render_edited_video(
-            input_url,
-            body.edit_data,
-            body.split_layout,
+        meta_dur = float(session.duration) if session.duration else 0.0
+        cap_dur = int(min(meta_dur + 5, 600)) if meta_dur > 0 else 125
+        source_path = materialize_source_mp4(
+            session,
             work_dir,
-            max_duration=max_dur,
+            cap_dur,
+            api_origin=api_public_origin,
         )
+        probed = probe_duration_sec(source_path)
+        max_dur = int(probed + 1) if probed > 0 else cap_dur
+        if meta_dur > 0:
+            max_dur = min(max_dur, int(meta_dur) + 2)
+        has_png = any(it.overlayPng for it in body.edit_data)
+        plain = body.split_layout.type == "1" and not has_png
+        if plain:
+            output_path = source_path
+            frag_path = os.path.join(work_dir, "fragmented_output.mp4")
+            if optimize_with_bento4(source_path, frag_path):
+                output_path = frag_path
+        else:
+            output_path = render_edited_video(
+                source_path,
+                body.edit_data,
+                body.split_layout,
+                work_dir,
+                max_duration=max_dur,
+            )
         filename = safe_filename(session.title)
-        EXPORT_JOBS[job_id] = output_path
+        EXPORT_JOBS[job_id] = {"path": output_path, "filename": filename}
 
         return ExportResponse(
             download_url=f"/api/download/{job_id}",
@@ -397,23 +410,35 @@ def api_export(body: ExportRequest):
         raise HTTPException(status_code=500, detail=f"인코딩 실패: {e}") from e
 
 
+def _attachment_disposition(filename: str) -> str:
+    ascii_fallback = filename.encode("ascii", "ignore").decode().strip() or "video.mp4"
+    return (
+        f'attachment; filename="{ascii_fallback}"; filename*=UTF-8\'\'{quote(filename)}'
+    )
+
+
 @app.get("/api/download/{job_id}")
 def api_download(job_id: str):
-    path = EXPORT_JOBS.get(job_id)
+    job = EXPORT_JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="다운로드 파일을 찾을 수 없습니다.")
+    path = job.get("path", "")
+    filename = job.get("filename") or "video.mp4"
     if not path or not Path(path).is_file():
         raise HTTPException(status_code=404, detail="다운로드 파일을 찾을 수 없습니다.")
 
     return FileResponse(
         path,
         media_type="video/mp4",
-        filename="edited_video.mp4",
+        filename=filename,
+        headers={"Content-Disposition": _attachment_disposition(filename)},
     )
 
 
 @app.on_event("shutdown")
 def shutdown_cleanup():
-    for path in EXPORT_JOBS.values():
-        parent = Path(path).parent
+    for job in EXPORT_JOBS.values():
+        parent = Path(job.get("path", "")).parent
         if parent.exists():
             shutil.rmtree(parent, ignore_errors=True)
     EXPORT_JOBS.clear()

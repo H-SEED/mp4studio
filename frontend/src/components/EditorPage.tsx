@@ -10,8 +10,8 @@ export default function EditorPage() {
   const editor = useVideoEditor();
 
   return (
-    <main className="flex min-h-screen flex-col">
-      <section className="flex min-h-[16.666vh] shrink-0 items-center border-b border-neon/5 py-6">
+    <main className="flex min-h-screen flex-col overflow-x-hidden">
+      <section className="flex shrink-0 items-center border-b border-neon/5 py-4">
         <URLBar
           value={editor.urlInput}
           onChange={editor.setUrlInput}
@@ -27,7 +27,7 @@ export default function EditorPage() {
         </div>
       ) : null}
 
-      <section className="flex flex-1 flex-col gap-4 py-6 lg:flex-row lg:items-stretch lg:justify-center lg:gap-6 lg:px-2">
+      <section className="flex w-full min-w-0 max-w-[100vw] flex-col items-start gap-4 overflow-x-hidden pb-8 pt-4 lg:flex-row lg:justify-center lg:gap-6 lg:px-2">
         <LeftPanel
           visible={editor.isEditing}
           elementPlacementPending={editor.elementPlacementPending}
@@ -38,7 +38,7 @@ export default function EditorPage() {
           onAddShape={editor.addShape}
         />
 
-        <div className="flex min-w-0 flex-1 flex-col justify-center">
+        <div className="flex w-full min-w-0 flex-1 flex-col justify-start lg:max-w-5xl">
           <VideoPlayer
             key={editor.videoMeta?.videoId ?? "empty"}
             videoSrc={editor.videoMeta?.streamUrl ?? null}

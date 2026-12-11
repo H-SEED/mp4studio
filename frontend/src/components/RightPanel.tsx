@@ -59,10 +59,10 @@ export function RightPanel({
 }: RightPanelProps) {
   return (
     <aside
-      className={`panel-glass flex h-full w-72 shrink-0 flex-col overflow-hidden transition-all duration-300 ease-out ${
+      className={`panel-glass flex h-full shrink-0 flex-col overflow-hidden transition-all duration-300 ease-out ${
         visible
-          ? "translate-x-0 opacity-100"
-          : "pointer-events-none translate-x-6 opacity-0"
+          ? "w-72 translate-x-0 opacity-100"
+          : "pointer-events-none w-0 min-w-0 max-w-0 border-0 opacity-0"
       }`}
     >
       <header className="flex items-center gap-2 border-b border-neon/10 px-4 py-3 text-sm font-medium">

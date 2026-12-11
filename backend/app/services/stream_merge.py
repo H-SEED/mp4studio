@@ -11,6 +11,66 @@ def _header_block(headers: Dict[str, str]) -> str:
     return "\r\n".join(lines) + "\r\n\r\n"
 
 
+def _stop_proc(proc: subprocess.Popen) -> None:
+    if proc.poll() is not None:
+        return
+    proc.kill()
+    try:
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+
+
+def _iter_ffmpeg_stdout(
+    proc: subprocess.Popen,
+    *,
+    wait_timeout: int = 120,
+    error_label: str,
+) -> Iterator[bytes]:
+    """ffmpeg pipe stdout → bytes. 시청자 조기 종료(SIGPIPE 등)는 오류로 올리지 않음."""
+    assert proc.stdout is not None
+    bytes_sent = 0
+    client_gone = False
+    try:
+        while True:
+            chunk = proc.stdout.read(1024 * 256)
+            if not chunk:
+                break
+            bytes_sent += len(chunk)
+            yield chunk
+    except GeneratorExit:
+        client_gone = True
+        raise
+    finally:
+        _stop_proc(proc)
+        if client_gone:
+            return
+
+        code = proc.returncode
+        if code is None:
+            try:
+                code = proc.wait(timeout=wait_timeout)
+            except subprocess.TimeoutExpired:
+                _stop_proc(proc)
+                code = proc.returncode
+
+        if code == 0:
+            return
+
+        err = ""
+        if proc.stderr:
+            err = proc.stderr.read().decode(errors="replace").strip()
+
+        # 클라이언트가 스트림을 끊으면 stderr가 비고 exit != 0 인 경우가 많음
+        if bytes_sent > 0 and not err:
+            return
+        if code in (141, 224, 255) and bytes_sent > 0:
+            return
+
+        msg = err[:500] if err else f"exit code {code}"
+        raise RuntimeError(f"{error_label}: {msg}")
+
+
 def iter_merged_mp4(
     video_url: str,
     audio_url: str,
@@ -48,20 +108,7 @@ def iter_merged_mp4(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
-    assert proc.stdout is not None
-    try:
-        while True:
-            chunk = proc.stdout.read(1024 * 256)
-            if not chunk:
-                break
-            yield chunk
-        code = proc.wait(timeout=30)
-        if code != 0:
-            err = (proc.stderr.read() if proc.stderr else b"").decode(errors="replace")
-            raise RuntimeError(f"ffmpeg 병합 실패: {err[:500]}")
-    finally:
-        if proc.poll() is None:
-            proc.kill()
+    yield from _iter_ffmpeg_stdout(proc, wait_timeout=30, error_label="ffmpeg 병합 실패")
 
 
 def iter_hls_remux(
@@ -92,17 +139,6 @@ def iter_hls_remux(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
-    assert proc.stdout is not None
-    try:
-        while True:
-            chunk = proc.stdout.read(1024 * 256)
-            if not chunk:
-                break
-            yield chunk
-        code = proc.wait(timeout=120)
-        if code != 0:
-            err = (proc.stderr.read() if proc.stderr else b"").decode(errors="replace")
-            raise RuntimeError(f"ffmpeg HLS 리먹스 실패: {err[:500]}")
-    finally:
-        if proc.poll() is None:
-            proc.kill()
+    yield from _iter_ffmpeg_stdout(
+        proc, wait_timeout=120, error_label="ffmpeg HLS 리먹스 실패"
+    )

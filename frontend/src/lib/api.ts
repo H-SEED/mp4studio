@@ -48,6 +48,7 @@ export async function exportVideo(
         fontSize: item.fontSize,
         startTime: item.startTime,
         endTime: item.endTime,
+        overlayPng: item.overlayPng,
       })),
       split_layout: {
         type: splitLayout.type,

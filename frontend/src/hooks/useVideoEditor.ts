@@ -4,6 +4,7 @@ import { fabric } from "fabric";
 import { useCallback, useRef, useState } from "react";
 
 import { exportVideo, extractVideo } from "@/lib/api";
+import { buildExportEditItems } from "@/lib/exportOverlays";
 import type {
   EditItem,
   ShapeType,
@@ -68,61 +69,6 @@ export function useVideoEditor() {
     }
   };
 
-  const canvasToEditItems = useCallback((): EditItem[] => {
-    const canvas = fabricRef.current;
-    const video = videoRef.current;
-    if (!canvas || !video) return [];
-
-    const cw = canvas.getWidth();
-    const ch = canvas.getHeight();
-    const current = video.currentTime;
-
-    return canvas.getObjects().map((obj) => {
-      const data = (obj as fabric.Object & { data?: Record<string, unknown> })
-        .data;
-      const type = (data?.editType as EditItem["type"]) ?? "shape";
-      const left = obj.left ?? 0;
-      const top = obj.top ?? 0;
-      const scaleX = obj.scaleX ?? 1;
-      const scaleY = obj.scaleY ?? 1;
-      let w = (obj.width ?? 0) * scaleX;
-      let h = (obj.height ?? 0) * scaleY;
-      if (obj instanceof fabric.Circle) {
-        const r = obj.radius ?? 0;
-        w = r * 2 * scaleX;
-        h = r * 2 * scaleY;
-      } else if (obj instanceof fabric.Line) {
-        const x1 = obj.x1 ?? 0;
-        const y1 = obj.y1 ?? 0;
-        const x2 = obj.x2 ?? 0;
-        const y2 = obj.y2 ?? 0;
-        w = Math.hypot(x2 - x1, y2 - y1) * scaleX;
-        h = Math.max(2, Math.abs(y2 - y1) * scaleY);
-      }
-
-      return {
-        id: String(data?.id ?? uuid()),
-        type,
-        content: data?.content as string | undefined,
-        shapeType: data?.shapeType as ShapeType | undefined,
-        x: left / cw,
-        y: top / ch,
-        width: w / cw,
-        height: h / ch,
-        scaleX,
-        scaleY,
-        angle: obj.angle ?? 0,
-        color:
-          typeof obj.fill === "string"
-            ? obj.fill
-            : (data?.color as string | undefined),
-        fontSize: data?.fontSize as number | undefined,
-        startTime: (data?.startTime as number) ?? 0,
-        endTime: (data?.endTime as number) ?? current + 3600,
-      };
-    });
-  }, []);
-
   const videoDurationForExport = useCallback((): number | undefined => {
     const video = videoRef.current;
     if (video && Number.isFinite(video.duration) && video.duration > 0) {
@@ -142,25 +88,42 @@ export function useVideoEditor() {
     []
   );
 
+  const exportDurationSec = useCallback(() => {
+    return (
+      videoDurationForExport() ??
+      (videoMeta?.duration && videoMeta.duration > 0
+        ? videoMeta.duration
+        : 3600)
+    );
+  }, [videoDurationForExport, videoMeta?.duration]);
+
   const finalizeEditItems = useCallback(
     (items: EditItem[]) => {
-      const dur =
-        videoDurationForExport() ??
-        (videoMeta?.duration && videoMeta.duration > 0
-          ? videoMeta.duration
-          : 3600);
+      const dur = exportDurationSec();
       return items.map((item) => ({
         ...item,
-        startTime: Math.max(0, item.startTime ?? 0),
+        startTime: 0,
         endTime: dur,
       }));
     },
-    [videoDurationForExport, videoMeta?.duration]
+    [exportDurationSec]
   );
 
-  const handleToggleEdit = useCallback(() => {
+  const collectExportItems = useCallback(async (): Promise<EditItem[]> => {
+    const canvas = fabricRef.current;
+    const video = videoRef.current;
+    if (!canvas || !video || canvas.getObjects().length === 0) {
+      return [];
+    }
+    const dur = exportDurationSec();
+    return finalizeEditItems(
+      await buildExportEditItems(canvas, video, dur)
+    );
+  }, [exportDurationSec, finalizeEditItems]);
+
+  const handleToggleEdit = useCallback(async () => {
     if (isEditing) {
-      const items = finalizeEditItems(canvasToEditItems());
+      const items = await collectExportItems();
       setEditData(items);
       setElementPlacementPending(false);
       setIsEditing(false);
@@ -170,7 +133,7 @@ export function useVideoEditor() {
     } else {
       setIsEditing(true);
     }
-  }, [canvasToEditItems, finalizeEditItems, isEditing]);
+  }, [collectExportItems, isEditing]);
 
   const addSubtitle = useCallback(
     (text: string, preset: SubtitlePreset = "basic") => {
@@ -368,17 +331,29 @@ export function useVideoEditor() {
     setExporting(true);
     setError(null);
     try {
-      const live = finalizeEditItems(canvasToEditItems());
+      const live = await collectExportItems();
       const payload = live.length > 0 ? live : hasEdited ? editData : live;
       const { downloadUrl, filename } = await exportVideo(
         videoMeta.videoId,
         payload,
         appliedSplit
       );
+      const res = await fetch(downloadUrl);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(
+          (err as { detail?: string }).detail ?? "다운로드 파일을 받지 못했습니다."
+        );
+      }
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      a.href = downloadUrl;
-      a.download = filename;
+      a.href = objectUrl;
+      a.download = filename || `${videoMeta.title || "video"}.mp4`;
+      document.body.appendChild(a);
       a.click();
+      a.remove();
+      URL.revokeObjectURL(objectUrl);
     } catch (e) {
       setError(e instanceof Error ? e.message : "다운로드 실패");
     } finally {

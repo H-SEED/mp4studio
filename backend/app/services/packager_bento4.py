@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 
@@ -17,5 +18,9 @@ def optimize_with_bento4(input_mp4: str, output_mp4: str) -> bool:
         input_mp4,
         output_mp4,
     ]
-    subprocess.run(cmd, check=True)
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode != 0:
+        return False
+    if not os.path.isfile(output_mp4) or os.path.getsize(output_mp4) == 0:
+        return False
     return True

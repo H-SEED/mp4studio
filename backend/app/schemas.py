@@ -27,8 +27,8 @@ class EditItem(BaseModel):
     type: EditItemType
     content: Optional[str] = None
     shapeType: Optional[ShapeType] = None
-    x: float = Field(ge=0, le=1)
-    y: float = Field(ge=0, le=1)
+    x: float = Field(ge=0, le=1.5)
+    y: float = Field(ge=0, le=1.5)
     width: Optional[float] = None
     height: Optional[float] = None
     scaleX: float = 1.0
@@ -38,6 +38,7 @@ class EditItem(BaseModel):
     fontSize: Optional[int] = 36
     startTime: float = 0.0
     endTime: float = 999999.0
+    overlayPng: Optional[str] = None
 
 
 class SplitLayout(BaseModel):

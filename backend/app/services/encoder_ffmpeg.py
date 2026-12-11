@@ -1,8 +1,9 @@
+import base64
 import os
 import re
 import subprocess
 import tempfile
-from typing import List
+from typing import List, Tuple
 
 from app.schemas import EditItem, SplitLayout
 from app.services.packager_bento4 import optimize_with_bento4
@@ -13,6 +14,77 @@ def _sanitize_color(color: str) -> str:
     if c.startswith("#"):
         return c
     return c.replace("'", "")
+
+
+def _http_input_flags() -> List[str]:
+    return [
+        "-reconnect",
+        "1",
+        "-reconnect_streamed",
+        "1",
+        "-reconnect_delay_max",
+        "5",
+        "-rw_timeout",
+        "15000000",
+    ]
+
+
+def _is_plain_remux(edit_data: List[EditItem], split_layout: SplitLayout) -> bool:
+    return not edit_data and split_layout.type == "1"
+
+
+def _remux_to_mp4(video_url: str, output_path: str, max_duration: int) -> None:
+    """편집 없음 — 스트림을 MP4로 리먹스(가능 시 copy, 실패 시 재인코딩)."""
+    base = [
+        "ffmpeg",
+        "-y",
+        *_http_input_flags(),
+        "-i",
+        video_url,
+        "-t",
+        str(max_duration),
+    ]
+    copy_cmd = base + [
+        "-map",
+        "0:v:0?",
+        "-map",
+        "0:a:0?",
+        "-c",
+        "copy",
+        "-bsf:a",
+        "aac_adtstoasc",
+        "-movflags",
+        "+faststart",
+        output_path,
+    ]
+    result = subprocess.run(copy_cmd, capture_output=True, text=True)
+    if (
+        result.returncode == 0
+        and os.path.isfile(output_path)
+        and os.path.getsize(output_path) > 0
+    ):
+        return
+
+    transcode_cmd = base + [
+        "-map",
+        "0:v:0?",
+        "-map",
+        "0:a:0?",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "fast",
+        "-crf",
+        "23",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        "-movflags",
+        "+faststart",
+        output_path,
+    ]
+    subprocess.run(transcode_cmd, check=True, capture_output=True, text=True)
 
 
 def _escape_drawtext(text: str) -> str:
@@ -82,133 +154,121 @@ def _build_split_filter(layout: SplitLayout) -> tuple:
     return "", "[0:v]"
 
 
-def _overlay_filters(items: List[EditItem], base_label: str) -> tuple:
+def probe_duration_sec(media_path: str) -> float:
+    """로컬 미디어 실제 재생 길이(초)."""
+    try:
+        result = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                media_path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if result.returncode == 0:
+            return max(0.1, float(result.stdout.strip()))
+    except (ValueError, subprocess.TimeoutExpired):
+        pass
+    return 0.0
+
+
+def _save_overlay_pngs(
+    items: List[EditItem], work_dir: str
+) -> List[Tuple[EditItem, str]]:
+    saved: List[Tuple[EditItem, str]] = []
+    for i, item in enumerate(items):
+        b64 = item.overlayPng
+        if not b64:
+            continue
+        path = os.path.join(work_dir, f"overlay_{i}.png")
+        with open(path, "wb") as f:
+            f.write(base64.b64decode(b64))
+        saved.append((item, path))
+    return saved
+
+
+def _overlay_png_filters(
+    entries: List[Tuple[EditItem, str]], base_label: str
+) -> Tuple[str, str]:
     parts = []
     current = base_label
-    idx = 0
-
-    for item in items:
+    for idx, (item, _) in enumerate(entries):
+        input_idx = idx + 1
         out = f"[ov{idx}]"
         enable = f"enable='between(t,{item.startTime},{item.endTime})'"
-        x_px = f"w*{item.x}"
-        y_px = f"h*{item.y}"
-
-        if item.type == "subtitle" and item.content:
-            text = _escape_drawtext(item.content)
-            color = _sanitize_color(item.color or "white")
-            size = item.fontSize or 36
-            parts.append(
-                f"{current}drawtext=text='{text}':x={x_px}:y={y_px}:fontsize={size}:"
-                f"fontcolor={color}:{enable}{out};"
-            )
-            current = out
-            idx += 1
-            continue
-
-        if item.type == "emoji" and item.content:
-            text = _escape_drawtext(item.content)
-            size = (item.fontSize or 48) * int(max(item.scaleX, item.scaleY))
-            parts.append(
-                f"{current}drawtext=text='{text}':x={x_px}:y={y_px}:fontsize={size}:"
-                f"fontcolor=white:{enable}{out};"
-            )
-            current = out
-            idx += 1
-            continue
-
-        if item.type == "shape":
-            w_ratio = (item.width or 0.1) * item.scaleX
-            h_ratio = (item.height or 0.1) * item.scaleY
-            color = _sanitize_color(item.color or "#00FF66")
-            st = item.shapeType or "rect"
-
-            if st == "rect":
-                w_px = f"w*{w_ratio}"
-                h_px = f"h*{h_ratio}"
-                parts.append(
-                    f"{current}drawbox=x={x_px}:y={y_px}:w={w_px}:h={h_px}:"
-                    f"color={color}:t=3:{enable}{out};"
-                )
-            elif st == "circle":
-                # 근사: 정사각형 박스 + 큰 border radius 대신 원문자
-                r = int(40 * item.scaleX)
-                parts.append(
-                    f"{current}drawtext=text='●':x={x_px}:y={y_px}:fontsize={r}:"
-                    f"fontcolor={color}:{enable}{out};"
-                )
-            elif st == "line":
-                parts.append(
-                    f"{current}drawbox=x={x_px}:y={y_px}:w=w*0.3:h=2:"
-                    f"color={color}:t=fill:{enable}{out};"
-                )
-            elif st == "arrow":
-                parts.append(
-                    f"{current}drawtext=text='➤':x={x_px}:y={y_px}:fontsize=48:"
-                    f"fontcolor={color}:{enable}{out};"
-                )
-            elif st == "triangle":
-                parts.append(
-                    f"{current}drawtext=text='▲':x={x_px}:y={y_px}:fontsize=48:"
-                    f"fontcolor={color}:{enable}{out};"
-                )
-            elif st == "star":
-                parts.append(
-                    f"{current}drawtext=text='★':x={x_px}:y={y_px}:fontsize=48:"
-                    f"fontcolor={color}:{enable}{out};"
-                )
-            else:
-                w_px = f"w*{w_ratio}"
-                h_px = f"h*{h_ratio}"
-                parts.append(
-                    f"{current}drawbox=x={x_px}:y={y_px}:w={w_px}:h={h_px}:"
-                    f"color={color}:t=3:{enable}{out};"
-                )
-
-            current = out
-            idx += 1
-
-    if not parts:
-        return "", current
-
+        x = f"trunc(main_w*{item.x})"
+        y = f"trunc(main_h*{item.y})"
+        parts.append(
+            f"{current}[{input_idx}:v]overlay=x={x}:y={y}:{enable}:"
+            f"eof_action=pass:format=auto{out};"
+        )
+        current = out
     return "".join(parts), current
 
 
 def render_edited_video(
-    video_url: str,
+    input_path: str,
     edit_data: List[EditItem],
     split_layout: SplitLayout,
     output_dir: str,
     *,
     max_duration: int = 120,
 ) -> str:
+    """input_path: materialize_source_mp4 로 만든 로컬 파일."""
+    if not os.path.isfile(input_path):
+        raise FileNotFoundError(f"입력 영상 없음: {input_path}")
+
     os.makedirs(output_dir, exist_ok=True)
     raw_path = os.path.join(output_dir, "raw_output.mp4")
-    final_path = os.path.join(output_dir, "final_output.mp4")
     fragmented_path = os.path.join(output_dir, "fragmented_output.mp4")
 
+    overlay_entries = _save_overlay_pngs(edit_data, output_dir)
     split_fc, base = _build_split_filter(split_layout)
-    overlay_fc, final_label = _overlay_filters(edit_data, base)
+    overlay_fc, final_label = _overlay_png_filters(overlay_entries, base)
+
+    overlay_only = bool(overlay_entries) and split_layout.type == "1" and not split_fc
 
     filter_complex = (split_fc + overlay_fc).strip()
     if not filter_complex:
-        map_video = "0:v"
-        map_args = []
+        map_video = "0:v:0?"
+        map_args: List[str] = []
+        extra_inputs: List[str] = []
     else:
         label_clean = final_label.strip("[]")
         if label_clean != "outv":
             filter_complex += f"[{label_clean}]format=yuv420p[outv]"
         map_video = "[outv]"
         map_args = ["-filter_complex", filter_complex]
+        extra_inputs = []
+        for _, png_path in overlay_entries:
+            extra_inputs.extend(["-loop", "1", "-framerate", "1", "-i", png_path])
+
+    probed = probe_duration_sec(input_path)
+    encode_duration = probed if probed > 0 else float(max_duration)
+    encode_duration = min(encode_duration, float(max_duration), 600.0)
+
+    video_preset = "veryfast" if overlay_only else "fast"
+    video_crf = "26" if overlay_only else "23"
+    audio_codec = ["-c:a", "copy"] if overlay_only else ["-c:a", "aac", "-b:a", "128k"]
 
     cmd = [
         "ffmpeg",
         "-y",
-        "-ss",
+        "-loglevel",
+        "error",
+        "-nostdin",
+        "-threads",
         "0",
-        "-t",
-        str(max_duration),
         "-i",
-        video_url,
+        input_path,
+        *extra_inputs,
         *map_args,
         "-map",
         map_video,
@@ -217,25 +277,31 @@ def render_edited_video(
         "-c:v",
         "libx264",
         "-preset",
-        "fast",
+        video_preset,
         "-crf",
-        "23",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "128k",
+        video_crf,
+        *audio_codec,
         "-movflags",
         "+faststart",
         raw_path,
     ]
+    if overlay_entries:
+        cmd.extend(["-t", f"{encode_duration:.3f}", "-shortest"])
 
     subprocess.run(cmd, check=True, capture_output=True, text=True)
 
+    if overlay_only:
+        return raw_path
     if optimize_with_bento4(raw_path, fragmented_path):
         return fragmented_path
     return raw_path
 
 
 def safe_filename(title: str) -> str:
-    name = re.sub(r"[^\w\s\-가-힣]", "", title).strip() or "video"
-    return f"{name[:80]}.mp4"
+    """플레이어에 표시되는 제목과 최대한 동일한 파일명(불가 문자만 치환)."""
+    name = (title or "video").strip()
+    name = re.sub(r'[\\/:*?"<>|\r\n]+', "_", name)
+    name = re.sub(r"\s+", " ", name).strip() or "video"
+    if len(name) > 120:
+        name = name[:120].rstrip()
+    return f"{name}.mp4" if not name.lower().endswith(".mp4") else name

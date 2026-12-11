@@ -759,11 +759,11 @@ video {
 .h-px {
   height: 1px;
 }
-.min-h-\[16\.666vh\] {
-  min-height: 16.666vh;
-}
 .min-h-screen {
   min-height: 100vh;
+}
+.w-0 {
+  width: 0px;
 }
 .w-3 {
   width: 0.75rem;
@@ -789,11 +789,17 @@ video {
 .min-w-\[7rem\] {
   min-width: 7rem;
 }
+.max-w-0 {
+  max-width: 0px;
+}
 .max-w-4xl {
   max-width: 56rem;
 }
 .max-w-5xl {
   max-width: 64rem;
+}
+.max-w-\[100vw\] {
+  max-width: 100vw;
 }
 .max-w-full {
   max-width: 100%;
@@ -804,20 +810,12 @@ video {
 .shrink-0 {
   flex-shrink: 0;
 }
-.-translate-x-6 {
-  --tw-translate-x: -1.5rem;
-  transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
-}
 .-translate-y-1\/2 {
   --tw-translate-y: -50%;
   transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
 }
 .translate-x-0 {
   --tw-translate-x: 0px;
-  transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
-}
-.translate-x-6 {
-  --tw-translate-x: 1.5rem;
   transform: translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
 }
 @keyframes spin {
@@ -855,8 +853,14 @@ video {
 .flex-col {
   flex-direction: column;
 }
+.items-start {
+  align-items: flex-start;
+}
 .items-center {
   align-items: center;
+}
+.justify-start {
+  justify-content: flex-start;
 }
 .justify-center {
   justify-content: center;
@@ -887,6 +891,9 @@ video {
 .overflow-y-auto {
   overflow-y: auto;
 }
+.overflow-x-hidden {
+  overflow-x: hidden;
+}
 .truncate {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -903,6 +910,9 @@ video {
 }
 .border {
   border-width: 1px;
+}
+.border-0 {
+  border-width: 0px;
 }
 .border-2 {
   border-width: 2px;
@@ -1028,15 +1038,21 @@ video {
   padding-top: 0.75rem;
   padding-bottom: 0.75rem;
 }
-.py-6 {
-  padding-top: 1.5rem;
-  padding-bottom: 1.5rem;
+.py-4 {
+  padding-top: 1rem;
+  padding-bottom: 1rem;
 }
 .pb-3 {
   padding-bottom: 0.75rem;
 }
+.pb-8 {
+  padding-bottom: 2rem;
+}
 .pt-10 {
   padding-top: 2.5rem;
+}
+.pt-4 {
+  padding-top: 1rem;
 }
 .text-left {
   text-align: left;
@@ -1149,6 +1165,8 @@ video {
 html,
 body {
   height: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
   background: var(--bg);
   color: #e8ffe8;
 }
@@ -1220,12 +1238,12 @@ body {
 
 @media (min-width: 1024px) {
 
-  .lg\:flex-row {
-    flex-direction: row;
+  .lg\:max-w-5xl {
+    max-width: 64rem;
   }
 
-  .lg\:items-stretch {
-    align-items: stretch;
+  .lg\:flex-row {
+    flex-direction: row;
   }
 
   .lg\:justify-center {
