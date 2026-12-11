@@ -61,6 +61,12 @@ def normalize_input_url(url: str) -> str:
     return u
 
 
+def is_soop_spkt_hls_url(stream_url: str) -> bool:
+    """숲 VOD/캐치 — vod-*-cdn.sooplive.com/spkt/.../manifest.m3u8"""
+    low = (stream_url or "").lower()
+    return "sooplive" in low and "/spkt/" in low and ".m3u8" in low
+
+
 def _fmt_is_https(f: Dict[str, Any]) -> bool:
     proto = str(f.get("protocol") or "")
     url = str(f.get("url") or "")
@@ -134,7 +140,11 @@ def pick_stream_from_info(info: Dict[str, Any]) -> Tuple[str, Dict[str, Any], Op
         if f.get("url") and "m3u8" in str(f.get("protocol") or "")
     ]
     if hls:
-        best = max(hls, key=lambda x: (x.get("height") or 0, x.get("tbr") or 0))
+        spkt_hls = [
+            f for f in hls if "/spkt/" in str(f.get("url") or "").lower()
+        ]
+        pool = spkt_hls if spkt_hls else hls
+        best = max(pool, key=lambda x: (x.get("height") or 0, x.get("tbr") or 0))
         return best["url"], best, None
 
     if top_url:
@@ -214,7 +224,12 @@ def extract_video_info(url: str) -> VideoSession:
     remux_hls: Optional[str] = None
     page_low = page_url.lower()
     src_low = video_url.lower()
-    if stream_kind == "hls" and ("sooplive" in page_low or "sooplive" in src_low):
+    # 숲 spkt HLS는 CDN m3u8/세그먼트를 /api/hls 로 프록시 (ffmpeg 리먹스는 fMP4에서 실패)
+    if (
+        stream_kind == "hls"
+        and ("sooplive" in page_low or "sooplive" in src_low)
+        and not is_soop_spkt_hls_url(video_url)
+    ):
         remux_hls = video_url
         stream_kind = "progressive"
 

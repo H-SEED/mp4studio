@@ -155,6 +155,31 @@ async def api_hls_segment(video_id: str, u: str):
 
     headers = session_request_headers(session, target)
     verify = "pstatic.net" not in target
+    # 숲 spkt fMP4 세그먼트 — 스트리밍 프록시 시 ReadError가 나서 버퍼링
+    buffer_segment = "/spkt/" in target.lower()
+
+    if buffer_segment:
+        timeout = httpx.Timeout(120.0, connect=30.0)
+        async with httpx.AsyncClient(
+            timeout=timeout, follow_redirects=True, verify=verify
+        ) as client:
+            upstream = await client.get(target, headers=headers)
+        if upstream.status_code >= 400:
+            raise HTTPException(
+                status_code=502,
+                detail=f"세그먼트 로드 실패 ({upstream.status_code})",
+            )
+        media = guess_segment_media_type(target)
+        return Response(
+            content=upstream.content,
+            media_type=media,
+            headers={
+                "Access-Control-Allow-Origin": "*",
+                "Cache-Control": "no-store",
+                "Accept-Ranges": "bytes",
+                "Content-Length": str(len(upstream.content)),
+            },
+        )
 
     async with httpx.AsyncClient(
         timeout=None, follow_redirects=True, verify=verify

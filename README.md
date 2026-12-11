@@ -1,13 +1,27 @@
 # Video Editor — 스트림 편집 & 다운로드
 
-Next.js 14 + FastAPI + FFmpeg + yt-dlp + Bento4 기반 풀스택 비디오 편집·다운로드 웹 서비스입니다. UI는 첨부 가이드의 **다크 네온(#00FF66)** 레이아웃을 따릅니다.
+Next.js 14 + FastAPI + FFmpeg + yt-dlp + Bento4 기반 풀스택 짧은 비디오 편집·다운로드 웹 서비스입니다. UI는 **다크 네온(#00FF66)** 테마의 3단 레이아웃입니다.
+
+![편집 화면 예시 — 유튜브 Shorts URL 검색 후 자막·이모지 오버레이](docs/editor-ui.png)
+
+## 화면 구성
+
+| 영역 | 설명 |
+|------|------|
+| **상단 URL 바** | 영상 주소 입력(예: `https://www.youtube.com/shorts/...`) 후 **검색** |
+| **좌측 패널** · *T 자막 · 이모티콘 · 도형* | **+ 자막 추가**, 기본/강조/말풍선 자막 스타일, 이모티콘·도형 선택 후 **+ 요소 추가**로 플레이어에 배치 |
+| **중앙 플레이어** | 미리보기·재생(진행 바, 음량, 전체 화면). 편집 후 좌측 **다운로드**, 우측 **편집 완료** |
+| **우측 패널** · *화면 분할* | 분할 레이아웃(1·2·3·4분할·PIP 등), 화면 비율(1:1 / 16:9 / 9:16), 테두리 두께·분할 영역 슬라이더, **레이아웃 적용** |
+
+오버레이(자막·이모지)는 Fabric.js 캔버스로 영상 위에 올리며, 다운로드 시 FFmpeg `filter_complex`로 PNG 오버레이와 합성됩니다.
 
 ## 구조
 
 ```
-downloder/
+mp4studio/
 ├── frontend/     # Next.js App Router, Tailwind, Fabric.js
-└── backend/      # FastAPI, yt-dlp, FFmpeg, Bento4
+├── backend/      # FastAPI, yt-dlp, FFmpeg, Bento4
+└── docs/         # 문서용 스크린샷 등
 ```
 
 ## 요구 사항
@@ -32,15 +46,16 @@ yt-dlp --version   # 2026.x 대
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-3. **치지직 클립** (`/clips/...`) — yt-dlp 미지원 URL은 백엔드가 CHZZK API로 m3u8을 직접 조회합니다.  
-4. **유튜브 Shorts** — `shorts/` URL을 `watch?v=`로 바꾸고, HLS manifest URL을 formats에서 추출합니다.  
+3. **치지직 클립** (`/clips/...`) — yt-dlp 미지원 URL은 백엔드가 CHZZK API로 MP4 URL을 직접 조회합니다.  
+4. **유튜브 Shorts** — `shorts/` URL을 `watch?v=`로 정규화하고, 스트림 formats에서 재생 URL을 선택합니다.  
 5. **SSL 오류**(WSL 등) — yt-dlp에 기본 `--no-check-certificates` 적용 (`YT_DLP_NO_CHECK_CERT=0`으로 끔).
 
-6. **SOOP 캐치 URL**  
-   브라우저: `https://vod.sooplive.com/player/214829355/catch`  
-   yt-dlp는 `/catch` 경로를 모릅니다. 백엔드가 자동으로  
-   `https://vod.sooplive.com/player/214829355` 로 바꿔 요청합니다.  
-   (`catchstory` 전용 링크는 `/catchstory` 그대로여야 함)
+6. **SOOP(숲) 캐치**  
+   예: `https://vod.sooplive.com/player/214829355/catch`  
+   - yt-dlp는 `/catch` 경로를 모릅니다. 백엔드가 `.../player/{id}` 로 바꿔 메타·스트림을 가져옵니다.  
+   - 재생: CDN `spkt` HLS를 `/api/hls` 프록시 + hls.js  
+   - **다운로드**: spkt HLS는 ffmpeg 단독 입력이 불안정해 **yt-dlp로 소스 MP4** 확보 후 편집·합성합니다.  
+   (`catchstory` 전용 링크는 `/catchstory` 그대로)
 
 ## 백엔드 실행
 
@@ -53,7 +68,7 @@ export FRONTEND_ORIGIN=http://localhost:3000
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-## 프론트엔드 실행 (단계별)
+## 프론트엔드 실행
 
 **필수:** Node.js **18 이상** (Ubuntu 기본 `nodejs` v10이면 Next.js 14가 동작하지 않음).
 
@@ -66,21 +81,13 @@ export NVM_DIR="$HOME/.nvm" && . "$NVM_DIR/nvm.sh"
 
 nvm install 20
 nvm use 20
-node -v   # v20.x 이어야 함
+node -v   # v20.x
 ```
 
-새 터미널을 열 때마다 nvm을 쓰려면 `~/.bashrc`에 이미 추가되어 있으므로, 또는 매번:
+### 2) 의존성 설치
 
 ```bash
-export NVM_DIR="$HOME/.nvm" && . "$NVM_DIR/nvm.sh" && nvm use 20
-```
-
-### 2) 의존성 설치 (`npm install` 필수)
-
-`node_modules` 없이 `npm run dev`만 하면 `next: Permission denied` / `node_modules missing` 오류가 납니다.
-
-```bash
-cd ~/src/downloder/frontend
+cd frontend
 cp .env.example .env.local   # NEXT_PUBLIC_API_URL=http://localhost:8000
 npm install
 ```
@@ -91,19 +98,18 @@ npm install
 npm run dev
 ```
 
-브라우저: **http://localhost:3000**
+웹 UI: **http://localhost:3000**
 
-브라우저: **http://localhost:3000** (웹 UI)
-
-> **주의:** `http://localhost:8000`은 **API 전용**입니다. 여기서 `{"detail":"Not Found"}`가 보이면 프론트가 아니라 백엔드 주소만 연 것입니다. UI는 반드시 `:3000`에서 `npm run dev` 후 접속하세요.
+> **주의:** `http://localhost:8000`은 **API 전용**입니다. `{"detail":"Not Found"}`만 보이면 백엔드 주소만 연 것이므로, UI는 `:3000`에서 접속하세요.
 
 ## API
 
 | Method | Path | 설명 |
 |--------|------|------|
-| POST | `/api/extract` | URL → 메타데이터 + 프록시 스트림 ID |
-| GET | `/api/stream/{video_id}` | CORS 없이 영상 스트리밍 |
-| POST | `/api/export` | 편집 데이터 FFmpeg 합성 |
+| POST | `/api/extract` | URL → 메타데이터 + 재생용 `stream_url` |
+| GET | `/api/stream/{video_id}` | progressive MP4 프록시 |
+| GET | `/api/hls/{video_id}/index.m3u8` | HLS manifest 프록시(숲 spkt 등) |
+| POST | `/api/export` | 편집·분할·오버레이 FFmpeg 합성 |
 | GET | `/api/download/{job_id}` | MP4 다운로드 |
 
 ## Docker (백엔드)
@@ -114,14 +120,16 @@ docker build -t video-editor-api .
 docker run --rm -p 8000:8000 -e FRONTEND_ORIGIN=http://localhost:3000 video-editor-api
 ```
 
-## 사용 흐름
+## 사용 흐름 (UI 기준)
 
-1. 상단 URL 바에 유튜브·트위치·틱톡·치지직·숲/아프리카 VOD URL 입력 → **검색**
-2. **편집** → 좌/우 패널 슬라이드 인, Fabric.js 오버레이로 자막·이모지·도형 배치
-3. 화면 분할 패널에서 레이아웃 선택 → **레이아웃 적용**
-4. **편집 완료** → **다운로드** (FFmpeg 인코딩 + 선택적 Bento4 fragment)
+1. 상단에 유튜브·치지직·숲(SOOP) 등 **VOD URL** 붙여넣기 → **검색**
+2. 플레이어 위 **편집** → 좌측에서 자막·이모티콘·도형 고르고 **+ 요소 추가**, 캔버스에서 위치·크기 조정
+3. 우측 **화면 분할**에서 레이아웃·비율·테두리 설정 → **레이아웃 적용**
+4. **편집 완료** 후 **다운로드** → 백엔드 인코딩 완료 시 MP4 저장
+
+지원 예시: 유튜브(Shorts 포함), 치지직 클립, 숲 VOD·캐치.
 
 ## 참고
 
-- 인코딩은 기본 최대 **120초** 구간(`encoder_ffmpeg.py`의 `max_duration` 조절 가능)
-- 프로덕션에서는 in-memory 세션/잡 저장소를 Redis 등으로 교체하세요
+- 내보내기 길이는 영상 메타·프로브 기준으로 상한(대략 **600초** 이내)을 둡니다.
+- 프로덕션에서는 in-memory 세션·export 잡 저장소를 Redis 등으로 교체하는 것을 권장합니다.
