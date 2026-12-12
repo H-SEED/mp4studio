@@ -58,7 +58,7 @@ export interface CropUiSettings {
   fixCenter: boolean;
 }
 
-export type EditSubMode = "crop" | "split" | "gif";
+export type EditSubMode = "crop" | "gif";
 
 export interface TrackingPoint {
   frame: number;

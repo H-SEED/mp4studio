@@ -5,7 +5,6 @@ import { CropPreviewPanel } from "@/components/CropPreviewPanel";
 import { GifPreviewPanel } from "@/components/GifPreviewPanel";
 import { GifSplitTimeline } from "@/components/GifSplitTimeline";
 import { LeftPanel } from "@/components/LeftPanel";
-import { RightPanel } from "@/components/RightPanel";
 import { URLBar } from "@/components/URLBar";
 import { VideoPlayer } from "@/components/VideoPlayer";
 import { useVideoEditor } from "@/hooks/useVideoEditor";
@@ -15,8 +14,6 @@ export default function EditorPage() {
   const gifMarkers = editor.gifSegments.map((s) => s.markerTime);
   const cropMode =
     editor.isEditing && !editor.isGifMode && editor.editSubMode === "crop";
-  const splitMode =
-    editor.isEditing && !editor.isGifMode && editor.editSubMode === "split";
 
   return (
     <main className="flex min-h-screen flex-col overflow-x-hidden">
@@ -54,15 +51,12 @@ export default function EditorPage() {
             isEditing={editor.isEditing}
             hasEdited={editor.hasEdited}
             exporting={editor.exporting}
-            splitLayout={editor.appliedSplit}
             onToggleEdit={editor.handleToggleEdit}
             onDownload={editor.handleDownload}
             onRegisterCanvas={editor.registerCanvas}
             onRegisterVideo={editor.registerVideo}
             metaDuration={editor.videoMeta?.duration}
             editSubMode={editor.editSubMode}
-            onEnterSplitMode={editor.enterSplitMode}
-            onEnterCropMode={editor.enterCropMode}
             cropSettings={editor.cropSettings}
             cropNorm={editor.cropNorm}
             onCropChange={editor.setCropArea}
@@ -109,13 +103,6 @@ export default function EditorPage() {
           encoding={editor.cropEncoding}
           cropReady={editor.cropExportReady}
           onDownloadCrop={editor.downloadCropResult}
-        />
-
-        <RightPanel
-          visible={splitMode}
-          layout={editor.splitLayout}
-          onChange={editor.setSplitLayout}
-          onApply={editor.applySplitLayout}
         />
       </section>
     </main>

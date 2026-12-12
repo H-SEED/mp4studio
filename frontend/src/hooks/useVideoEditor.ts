@@ -59,10 +59,8 @@ export function useVideoEditor() {
   const [hasEdited, setHasEdited] = useState(false);
   const [elementPlacementPending, setElementPlacementPending] = useState(false);
   const [editData, setEditData] = useState<EditItem[]>([]);
-  const [splitLayout, setSplitLayout] = useState<SplitLayout>(defaultSplit);
-  const [appliedSplit, setAppliedSplit] = useState<SplitLayout>(defaultSplit);
+  const appliedSplit = defaultSplit;
   const [linkedVideo, setLinkedVideo] = useState<HTMLVideoElement | null>(null);
-  const [editSubMode, setEditSubMode] = useState<EditSubMode>("crop");
   const [cropSettings, setCropSettings] =
     useState<CropUiSettings>(defaultCropSettings);
   const [cropNorm, setCropNorm] = useState<NormBbox>(() =>
@@ -96,7 +94,6 @@ export function useVideoEditor() {
     setIsEditing(false);
     setEditData([]);
     setElementPlacementPending(false);
-    setEditSubMode("crop");
     setCropSettings(defaultCropSettings);
     setCropNorm(defaultCropNorm("9:16"));
     setCropExport(null);
@@ -172,36 +169,19 @@ export function useVideoEditor() {
       setElementPlacementPending(false);
       setIsEditing(false);
       setIsGifMode(false);
-      setEditSubMode("crop");
       setHasEdited(true);
       fabricRef.current?.discardActiveObject();
       fabricRef.current?.renderAll();
     } else {
       setIsEditing(true);
-      setEditSubMode("crop");
     }
   }, [collectExportItems, isEditing]);
-
-  const enterSplitMode = useCallback(() => {
-    setIsEditing(true);
-    setIsGifMode(false);
-    setEditSubMode("split");
-  }, []);
-
-  const enterCropMode = useCallback(() => {
-    setIsEditing(true);
-    setIsGifMode(false);
-    setEditSubMode("crop");
-  }, []);
 
   const toggleGifMode = useCallback(() => {
     setIsGifMode((prev) => {
       const next = !prev;
       if (next) {
         setIsEditing(true);
-        setEditSubMode("gif");
-      } else {
-        setEditSubMode("crop");
       }
       return next;
     });
@@ -520,10 +500,6 @@ export function useVideoEditor() {
     [attachObjectData, ensureEditing]
   );
 
-  const applySplitLayout = useCallback(() => {
-    setAppliedSplit({ ...splitLayout });
-  }, [splitLayout]);
-
   const handleDownload = async () => {
     if (!videoMeta) return;
     setExporting(true);
@@ -579,9 +555,6 @@ export function useVideoEditor() {
     isEditing,
     hasEdited,
     editData,
-    splitLayout,
-    setSplitLayout,
-    appliedSplit,
     handleSearch,
     handleToggleEdit,
     handleDownload,
@@ -589,16 +562,13 @@ export function useVideoEditor() {
     addSubtitle,
     addEmoji,
     addShape,
-    applySplitLayout,
     elementPlacementPending,
     startElementPlacement,
     finishElementPlacement,
     registerCanvas,
     registerVideo,
     linkedVideo,
-    editSubMode,
-    enterSplitMode,
-    enterCropMode,
+    editSubMode: (isGifMode ? "gif" : "crop") as EditSubMode,
     cropSettings,
     updateCropSettings,
     cropNorm,

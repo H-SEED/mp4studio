@@ -8,19 +8,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Controls } from "@/components/Controls";
 import { CropFabricOverlay } from "@/components/CropFabricOverlay";
 import { getVideoContentRect } from "@/lib/videoContentRect";
-import type {
-  CropUiSettings,
-  EditSubMode,
-  NormBbox,
-  SplitLayout,
-} from "@/types";
+import type { CropUiSettings, EditSubMode, NormBbox } from "@/types";
 
 interface VideoPlayerProps {
   videoSrc: string | null;
   isEditing: boolean;
   hasEdited: boolean;
   exporting?: boolean;
-  splitLayout: SplitLayout;
   onToggleEdit: () => void;
   onDownload: () => void;
   onRegisterCanvas: (canvas: fabric.Canvas | null) => void;
@@ -28,8 +22,6 @@ interface VideoPlayerProps {
   /** API 메타 duration — 스트리밍 MP4에서 video.duration이 짧게 잡힐 때 보정 */
   metaDuration?: number;
   editSubMode?: EditSubMode;
-  onEnterSplitMode?: () => void;
-  onEnterCropMode?: () => void;
   cropSettings?: CropUiSettings;
   cropNorm?: NormBbox;
   onCropChange?: (bbox: NormBbox) => void;
@@ -45,15 +37,12 @@ export function VideoPlayer({
   isEditing,
   hasEdited,
   exporting,
-  splitLayout,
   onToggleEdit,
   onDownload,
   onRegisterCanvas,
   onRegisterVideo,
   metaDuration,
   editSubMode = "crop",
-  onEnterSplitMode,
-  onEnterCropMode,
   cropSettings,
   cropNorm,
   onCropChange,
@@ -343,26 +332,10 @@ export function VideoPlayer({
                   <Film className="h-4 w-4" />
                   움짤 편집
                 </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    editSubMode === "split"
-                      ? onEnterCropMode?.()
-                      : onEnterSplitMode?.()
-                  }
-                  className={`btn-ghost-neon inline-flex items-center gap-1.5 text-xs sm:text-sm ${
-                    editSubMode === "split"
-                      ? "border-neon bg-neon/10 shadow-neon-sm"
-                      : ""
-                  }`}
-                >
-                  <Clapperboard className="h-4 w-4" />
-                  {editSubMode === "split" ? "영역 크롭" : "분할 편집"}
-                </button>
                 {editSubMode === "crop" && !isGifMode ? (
                   <span className="inline-flex items-center gap-1 rounded-lg border border-neon bg-neon/15 px-2.5 py-1.5 text-[11px] font-semibold text-neon shadow-neon-sm sm:text-xs">
                     <Check className="h-3.5 w-3.5" />
-                    영역 크롭 편집 진행중
+                    영역 크롭 편집
                   </span>
                 ) : null}
               </>
@@ -376,11 +349,7 @@ export function VideoPlayer({
                   onToggleEdit();
                 }
               }}
-              className={`btn-ghost-neon inline-flex items-center gap-1.5 text-xs sm:text-sm ${
-                isEditing && editSubMode === "split"
-                  ? "border-neon bg-neon/10 shadow-neon-sm"
-                  : ""
-              }`}
+              className="btn-ghost-neon inline-flex items-center gap-1.5 text-xs sm:text-sm"
             >
               {isEditing ? (
                 <Check className="h-4 w-4" />
@@ -414,7 +383,6 @@ export function VideoPlayer({
                 playsInline
                 onClick={togglePlay}
               />
-              {!isEditing ? <SplitOverlay layout={splitLayout} /> : null}
             </div>
 
             {isEditing &&
@@ -435,9 +403,11 @@ export function VideoPlayer({
             <div
               ref={canvasWrapRef}
               className={`absolute z-[15] ${
-                isEditing && editSubMode === "split" && !isGifMode
-                  ? "pointer-events-auto"
-                  : "pointer-events-none"
+                isEditing && editSubMode === "crop" && !isGifMode
+                  ? "pointer-events-none"
+                  : isEditing && !isGifMode
+                    ? "pointer-events-auto"
+                    : "pointer-events-none"
               }`}
             >
               <canvas ref={canvasRef} className="block h-full w-full" />
@@ -463,55 +433,4 @@ export function VideoPlayer({
 
     </div>
   );
-}
-
-function SplitOverlay({ layout }: { layout: SplitLayout }) {
-  const bw = Math.max(1, layout.borderWidth);
-  const area = layout.splitArea;
-  const line = "absolute bg-neon/40 shadow-neon-sm pointer-events-none";
-
-  switch (layout.type) {
-    case "2v":
-      return (
-        <div
-          className={`${line} inset-y-0`}
-          style={{ left: `${area * 100}%`, width: bw }}
-        />
-      );
-    case "2h":
-      return (
-        <div
-          className={`${line} inset-x-0`}
-          style={{ top: `${area * 100}%`, height: bw }}
-        />
-      );
-    case "3":
-      return (
-        <>
-          <div className={`${line} inset-y-0 w-px`} style={{ left: "33.33%" }} />
-          <div className={`${line} inset-y-0 w-px`} style={{ left: "66.66%" }} />
-        </>
-      );
-    case "4":
-      return (
-        <>
-          <div className={`${line} inset-y-0 w-px`} style={{ left: "50%" }} />
-          <div className={`${line} inset-x-0 h-px`} style={{ top: "50%" }} />
-        </>
-      );
-    case "pip":
-      return (
-        <div
-          className="pointer-events-none absolute rounded-lg border-2 border-neon/60 shadow-neon-sm"
-          style={{
-            right: 16,
-            bottom: 56,
-            width: "26%",
-            height: "26%",
-          }}
-        />
-      );
-    default:
-      return null;
-  }
 }
