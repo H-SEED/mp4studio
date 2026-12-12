@@ -21,3 +21,15 @@ def opencv_available() -> bool:
     except ImportError:
         return False
     return True
+
+
+def tracking_available() -> bool:
+    """contrib CSRT/KCF 등 추적 모듈 포함 여부 (opencv-python 단독은 False)."""
+    try:
+        import cv2
+    except ImportError:
+        return False
+    if hasattr(cv2, "TrackerCSRT_create"):
+        return True
+    legacy = getattr(cv2, "legacy", None)
+    return bool(legacy and hasattr(legacy, "TrackerCSRT_create"))

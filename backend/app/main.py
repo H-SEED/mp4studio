@@ -27,7 +27,7 @@ from app.services.gif_export import render_gif_split
 from app.services.export_source import materialize_source_mp4
 from app.services.packager_bento4 import optimize_with_bento4
 from app.services.reframe_ffmpeg import apply_tracking_reframe
-from app.services.opencv_util import opencv_available, require_cv2
+from app.services.opencv_util import opencv_available, require_cv2, tracking_available
 from app.services.tracker import track_person_in_video
 from app.services.extractor import extract_video_info, get_session
 from app.services.stream_merge import iter_hls_remux, iter_merged_mp4
@@ -70,7 +70,10 @@ def root():
 def health():
     return {
         "status": "ok",
-        "tracking": {"opencv": opencv_available()},
+        "tracking": {
+            "opencv": opencv_available(),
+            "tracker": tracking_available(),
+        },
     }
 
 
@@ -124,12 +127,15 @@ def api_track(body: TrackRequest):
     if not session:
         raise HTTPException(status_code=404, detail="영상 세션을 찾을 수 없습니다.")
 
-    if not opencv_available():
+    if not tracking_available():
         raise HTTPException(
             status_code=503,
             detail=(
-                "인물 추적에 OpenCV가 필요합니다. backend에서 "
-                "`pip install -r requirements.txt` 실행 후 uvicorn을 재시작하세요."
+                "인물 추적에 opencv-contrib-python-headless가 필요합니다. "
+                "backend에서 `python3 -m venv .venv && source .venv/bin/activate && "
+                "pip install -r requirements.txt` 후 "
+                "`.venv/bin/uvicorn app.main:app --reload --host 0.0.0.0 --port 8000` "
+                "으로 서버를 실행하세요. (시스템 python의 opencv-python만으로는 CSRT 추적기가 없습니다.)"
             ),
         )
 

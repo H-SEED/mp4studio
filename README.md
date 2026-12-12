@@ -62,12 +62,21 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ```bash
 cd backend
+./run-dev.sh
+```
+
+또는 수동으로:
+
+```bash
+cd backend
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 export FRONTEND_ORIGIN=http://localhost:3000
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
+
+**중요:** `~/.local/bin/uvicorn` 등 **venv 밖 시스템 Python**으로 띄우면 `opencv-python`만 로드되어 인물 추적(CSRT)이 실패할 수 있습니다. 반드시 venv를 활성화하거나 `./run-dev.sh`를 사용하세요. `/health`의 `tracking.tracker`가 `true`인지 확인하면 됩니다.
 
 ## 프론트엔드 실행
 
