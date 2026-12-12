@@ -48,6 +48,18 @@ export type SubtitlePreset = "basic" | "emphasis" | "bubble";
 
 export type CropAspectRatio = "9:16" | "1:1" | "3:4" | "16:9";
 
+/** 수동 영역 크롭 UI 비율 */
+export type CropRatio = "9:16" | "1:1";
+
+export interface CropUiSettings {
+  ratio: CropRatio;
+  allowDrag: boolean;
+  showGuides: boolean;
+  fixCenter: boolean;
+}
+
+export type EditSubMode = "crop" | "split" | "gif";
+
 export interface TrackingPoint {
   frame: number;
   cx: number;

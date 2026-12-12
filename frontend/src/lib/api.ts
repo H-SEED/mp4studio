@@ -1,6 +1,7 @@
 import { formatApiDetail } from "@/lib/apiErrors";
 import { clampNormBbox } from "@/lib/bbox";
 import type {
+  CropRatio,
   EditItem,
   GifClipSegment,
   GifExportFormat,
@@ -69,6 +70,31 @@ export async function trackPerson(
     height: data.height,
     startFrame: data.start_frame,
     points: data.points,
+  };
+}
+
+export async function exportCropVideo(
+  videoId: string,
+  crop: NormBbox,
+  ratio: CropRatio
+): Promise<{ downloadUrl: string; filename: string }> {
+  const res = await fetch(`${API_BASE}/api/export/crop`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      video_id: videoId,
+      ratio,
+      crop: { x: crop.x, y: crop.y, w: crop.w, h: crop.h },
+    }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(formatApiDetail(err.detail));
+  }
+  const data = await res.json();
+  return {
+    downloadUrl: `${API_BASE}${data.download_url}`,
+    filename: data.filename,
   };
 }
 

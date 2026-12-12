@@ -18,11 +18,13 @@ from app.schemas import (
     ExtractRequest,
     ExtractResponse,
     TrackRequest,
+    CropExportRequest,
     GifExportRequest,
     TrackResponse,
     TrackingPoint,
 )
 from app.services.encoder_ffmpeg import probe_duration_sec, render_edited_video, safe_filename
+from app.services.crop_export import encode_cropped_mp4, norm_to_pixels
 from app.services.gif_export import render_gif_split
 from app.services.export_source import materialize_source_mp4
 from app.services.packager_bento4 import optimize_with_bento4
@@ -648,6 +650,67 @@ def api_export_gif(body: GifExportRequest):
     except Exception as e:
         shutil.rmtree(work_dir, ignore_errors=True)
         raise HTTPException(status_code=500, detail=f"움짤 생성 실패: {e}") from e
+
+
+@app.post("/api/export/crop", response_model=ExportResponse)
+def api_export_crop(body: CropExportRequest):
+    session = get_session(body.video_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="영상 세션을 찾을 수 없습니다.")
+
+    job_id = str(uuid.uuid4())
+    work_dir = tempfile.mkdtemp(prefix="crop_export_")
+
+    try:
+        meta_dur = float(session.duration) if session.duration else 0.0
+        cap_dur = int(min(meta_dur + 5, 600)) if meta_dur > 0 else 125
+        source_path = materialize_source_mp4(
+            session,
+            work_dir,
+            cap_dur,
+            api_origin=api_public_origin,
+        )
+        vw, vh = _probe_video_dims(source_path)
+        if vw <= 0 or vh <= 0:
+            raise HTTPException(status_code=500, detail="영상 해상도를 확인할 수 없습니다.")
+
+        c = body.crop
+        cw, ch, cx, cy = norm_to_pixels(
+            vw=vw,
+            vh=vh,
+            x=c.x,
+            y=c.y,
+            w=c.w,
+            h=c.h,
+        )
+        out_path = os.path.join(work_dir, "cropped_output.mp4")
+        encode_cropped_mp4(
+            source_path,
+            out_path,
+            crop_x=cx,
+            crop_y=cy,
+            crop_w=cw,
+            crop_h=ch,
+            ratio=body.ratio,
+        )
+        base = safe_filename(session.title).replace(".mp4", "").replace(".MP4", "")
+        tag = "9x16" if body.ratio == "9:16" else "1x1"
+        filename = f"{base}_crop_{tag}.mp4"
+        EXPORT_JOBS[job_id] = {
+            "path": out_path,
+            "filename": filename,
+            "media_type": "video/mp4",
+        }
+        return ExportResponse(
+            download_url=f"/api/download/{job_id}",
+            filename=filename,
+        )
+    except HTTPException:
+        shutil.rmtree(work_dir, ignore_errors=True)
+        raise
+    except Exception as e:
+        shutil.rmtree(work_dir, ignore_errors=True)
+        raise HTTPException(status_code=500, detail=f"크롭 인코딩 실패: {e}") from e
 
 
 def _attachment_disposition(filename: str) -> str:

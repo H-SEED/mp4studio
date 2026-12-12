@@ -132,6 +132,15 @@ class GifClipSegment(BaseModel):
 GifExportFormat = Literal["gif", "webp"]
 
 
+CropExportRatio = Literal["9:16", "1:1"]
+
+
+class CropExportRequest(BaseModel):
+    video_id: str
+    crop: BboxNorm
+    ratio: CropExportRatio = "9:16"
+
+
 class GifExportRequest(BaseModel):
     video_id: str
     segments: List[GifClipSegment] = Field(min_length=1, max_length=4)

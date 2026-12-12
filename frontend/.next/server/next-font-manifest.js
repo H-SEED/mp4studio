@@ -1,1 +1,1 @@
-self.__NEXT_FONT_MANIFEST="{\"pages\":{},\"app\":{\"/home/hyunseed/wrk/mp4studio/frontend/src/app/layout\":[\"static/media/586e57b3d60ee73a-s.p.woff2\"]},\"appUsingSizeAdjust\":true,\"pagesUsingSizeAdjust\":false}"
+self.__NEXT_FONT_MANIFEST='{"pages":{},"app":{"/home/hyunseed/wrk/mp4studio/frontend/src/app/layout":["static/media/586e57b3d60ee73a-s.p.woff2"]},"appUsingSizeAdjust":true,"pagesUsingSizeAdjust":false}';

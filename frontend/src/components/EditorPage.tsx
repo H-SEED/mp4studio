@@ -1,10 +1,11 @@
 "use client";
 
+import { CropEncodingBar } from "@/components/CropEncodingBar";
+import { CropPreviewPanel } from "@/components/CropPreviewPanel";
 import { GifPreviewPanel } from "@/components/GifPreviewPanel";
 import { GifSplitTimeline } from "@/components/GifSplitTimeline";
 import { LeftPanel } from "@/components/LeftPanel";
-import { TrackingBar } from "@/components/TrackingBar";
-import { TrackingPanel } from "@/components/TrackingPanel";
+import { RightPanel } from "@/components/RightPanel";
 import { URLBar } from "@/components/URLBar";
 import { VideoPlayer } from "@/components/VideoPlayer";
 import { useVideoEditor } from "@/hooks/useVideoEditor";
@@ -12,6 +13,10 @@ import { useVideoEditor } from "@/hooks/useVideoEditor";
 export default function EditorPage() {
   const editor = useVideoEditor();
   const gifMarkers = editor.gifSegments.map((s) => s.markerTime);
+  const cropMode =
+    editor.isEditing && !editor.isGifMode && editor.editSubMode === "crop";
+  const splitMode =
+    editor.isEditing && !editor.isGifMode && editor.editSubMode === "split";
 
   return (
     <main className="flex min-h-screen flex-col overflow-x-hidden">
@@ -55,13 +60,12 @@ export default function EditorPage() {
             onRegisterCanvas={editor.registerCanvas}
             onRegisterVideo={editor.registerVideo}
             metaDuration={editor.videoMeta?.duration}
-            trackingAssignMode={editor.assignTargetMode}
-            trackingPoints={editor.trackingResult?.points ?? []}
-            trackingFps={editor.trackingResult?.fps ?? 30}
-            trackingVideoWidth={editor.trackingResult?.width ?? 0}
-            trackingVideoHeight={editor.trackingResult?.height ?? 0}
-            targetBbox={editor.targetBbox}
-            onTargetBboxChange={editor.setTargetBbox}
+            editSubMode={editor.editSubMode}
+            onEnterSplitMode={editor.enterSplitMode}
+            onEnterCropMode={editor.enterCropMode}
+            cropSettings={editor.cropSettings}
+            cropNorm={editor.cropNorm}
+            onCropChange={editor.setCropArea}
             isGifMode={editor.isGifMode}
             onToggleGifMode={editor.toggleGifMode}
             gifMarkers={gifMarkers}
@@ -72,16 +76,12 @@ export default function EditorPage() {
             visible={editor.isEditing && editor.isGifMode}
             segments={editor.gifSegments}
           />
-          <TrackingBar
-            visible={editor.isEditing && !editor.isGifMode}
-            settings={editor.trackingSettings}
-            onChange={editor.setTrackingSettings}
-            assignMode={editor.assignTargetMode}
-            onToggleAssign={editor.toggleAssignTarget}
-            hasTarget={!!editor.targetBbox}
-            analyzing={editor.trackingAnalyzing}
-            onAnalyze={editor.runTrackingAnalysis}
-            targetBbox={editor.targetBbox}
+          <CropEncodingBar
+            visible={cropMode}
+            settings={editor.cropSettings}
+            onChange={editor.updateCropSettings}
+            encoding={editor.cropEncoding}
+            onStartEncode={editor.startCropEncode}
           />
           {editor.videoMeta?.title ? (
             <p className="mx-auto mt-3 max-w-5xl truncate px-4 text-center text-xs text-gray-500">
@@ -101,18 +101,21 @@ export default function EditorPage() {
           saving={editor.gifSaving}
         />
 
-        <TrackingPanel
-          visible={editor.isEditing && !editor.isGifMode}
+        <CropPreviewPanel
+          visible={cropMode}
           video={editor.linkedVideo}
-          points={editor.trackingResult?.points ?? []}
-          fps={editor.trackingResult?.fps ?? 30}
-          videoWidth={editor.trackingResult?.width ?? 0}
-          videoHeight={editor.trackingResult?.height ?? 0}
-          settings={editor.trackingSettings}
-          trackingReady={
-            !!editor.trackingResult && editor.trackingResult.points.length > 0
-          }
-          analyzing={editor.trackingAnalyzing}
+          cropNorm={editor.cropNorm}
+          settings={editor.cropSettings}
+          encoding={editor.cropEncoding}
+          cropReady={editor.cropExportReady}
+          onDownloadCrop={editor.downloadCropResult}
+        />
+
+        <RightPanel
+          visible={splitMode}
+          layout={editor.splitLayout}
+          onChange={editor.setSplitLayout}
+          onApply={editor.applySplitLayout}
         />
       </section>
     </main>

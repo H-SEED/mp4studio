@@ -4,19 +4,25 @@ import { fabric } from "fabric";
 import { useCallback, useRef, useState } from "react";
 
 import { formatApiDetail } from "@/lib/apiErrors";
-import { exportGifClip, exportVideo, extractVideo, trackPerson } from "@/lib/api";
+import { defaultCropNorm } from "@/lib/cropBox";
+import {
+  exportCropVideo,
+  exportGifClip,
+  exportVideo,
+  extractVideo,
+} from "@/lib/api";
+import { clampNormBbox } from "@/lib/bbox";
 import { buildExportEditItems } from "@/lib/exportOverlays";
 import type {
   EditItem,
   GifClipSegment,
   GifExportFormat,
+  CropUiSettings,
+  EditSubMode,
   NormBbox,
-  ReframeConfig,
   ShapeType,
   SplitLayout,
   SubtitlePreset,
-  TrackingResult,
-  TrackingSettings,
   VideoMeta,
 } from "@/types";
 import { GIF_CLIP_DURATION_SEC } from "@/types";
@@ -28,12 +34,11 @@ const defaultSplit: SplitLayout = {
   splitArea: 0.5,
 };
 
-const defaultTrackingSettings: TrackingSettings = {
-  autoTrack: true,
+const defaultCropSettings: CropUiSettings = {
+  ratio: "9:16",
+  allowDrag: true,
+  showGuides: true,
   fixCenter: false,
-  smoothBoundary: true,
-  predictMotion: false,
-  aspectRatio: "9:16",
 };
 
 function uuid() {
@@ -57,14 +62,17 @@ export function useVideoEditor() {
   const [splitLayout, setSplitLayout] = useState<SplitLayout>(defaultSplit);
   const [appliedSplit, setAppliedSplit] = useState<SplitLayout>(defaultSplit);
   const [linkedVideo, setLinkedVideo] = useState<HTMLVideoElement | null>(null);
-  const [trackingSettings, setTrackingSettings] =
-    useState<TrackingSettings>(defaultTrackingSettings);
-  const [trackingResult, setTrackingResult] = useState<TrackingResult | null>(
-    null
+  const [editSubMode, setEditSubMode] = useState<EditSubMode>("crop");
+  const [cropSettings, setCropSettings] =
+    useState<CropUiSettings>(defaultCropSettings);
+  const [cropNorm, setCropNorm] = useState<NormBbox>(() =>
+    defaultCropNorm("9:16")
   );
-  const [targetBbox, setTargetBbox] = useState<NormBbox | null>(null);
-  const [assignTargetMode, setAssignTargetMode] = useState(false);
-  const [trackingAnalyzing, setTrackingAnalyzing] = useState(false);
+  const [cropEncoding, setCropEncoding] = useState(false);
+  const [cropExport, setCropExport] = useState<{
+    downloadUrl: string;
+    filename: string;
+  } | null>(null);
   const [isGifMode, setIsGifMode] = useState(false);
   const [gifSegments, setGifSegments] = useState<GifClipSegment[]>([]);
   const [gifFormat, setGifFormat] = useState<GifExportFormat>("webp");
@@ -88,10 +96,10 @@ export function useVideoEditor() {
     setIsEditing(false);
     setEditData([]);
     setElementPlacementPending(false);
-    setTrackingResult(null);
-    setTargetBbox(null);
-    setAssignTargetMode(false);
-    setTrackingSettings(defaultTrackingSettings);
+    setEditSubMode("crop");
+    setCropSettings(defaultCropSettings);
+    setCropNorm(defaultCropNorm("9:16"));
+    setCropExport(null);
     setIsGifMode(false);
     setGifSegments([]);
     try {
@@ -164,17 +172,26 @@ export function useVideoEditor() {
       setElementPlacementPending(false);
       setIsEditing(false);
       setIsGifMode(false);
+      setEditSubMode("crop");
       setHasEdited(true);
       fabricRef.current?.discardActiveObject();
       fabricRef.current?.renderAll();
     } else {
-      setAssignTargetMode(false);
       setIsEditing(true);
+      setEditSubMode("crop");
     }
   }, [collectExportItems, isEditing]);
 
-  const toggleAssignTarget = useCallback(() => {
-    setAssignTargetMode((v) => !v);
+  const enterSplitMode = useCallback(() => {
+    setIsEditing(true);
+    setIsGifMode(false);
+    setEditSubMode("split");
+  }, []);
+
+  const enterCropMode = useCallback(() => {
+    setIsEditing(true);
+    setIsGifMode(false);
+    setEditSubMode("crop");
   }, []);
 
   const toggleGifMode = useCallback(() => {
@@ -182,11 +199,84 @@ export function useVideoEditor() {
       const next = !prev;
       if (next) {
         setIsEditing(true);
-        setAssignTargetMode(false);
+        setEditSubMode("gif");
+      } else {
+        setEditSubMode("crop");
       }
       return next;
     });
   }, []);
+
+  const updateCropSettings = useCallback((next: CropUiSettings) => {
+    setCropSettings((prev) => {
+      if (prev.ratio !== next.ratio) {
+        setCropNorm(defaultCropNorm(next.ratio));
+        setCropExport(null);
+      }
+      if (next.fixCenter && !prev.fixCenter) {
+        setCropNorm((c) =>
+          clampNormBbox({
+            ...c,
+            x: (1 - c.w) / 2,
+            y: (1 - c.h) / 2,
+          })
+        );
+      }
+      return next;
+    });
+  }, []);
+
+  const setCropArea = useCallback((bbox: NormBbox) => {
+    setCropNorm(clampNormBbox(bbox));
+    setCropExport(null);
+  }, []);
+
+  const startCropEncode = useCallback(async () => {
+    if (!videoMeta) return;
+    setCropEncoding(true);
+    setError(null);
+    setCropExport(null);
+    try {
+      const norm = clampNormBbox(cropNorm);
+      const { downloadUrl, filename } = await exportCropVideo(
+        videoMeta.videoId,
+        norm,
+        cropSettings.ratio
+      );
+      setCropExport({ downloadUrl, filename });
+      setHasEdited(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "크롭 인코딩 실패");
+    } finally {
+      setCropEncoding(false);
+    }
+  }, [videoMeta, cropNorm, cropSettings.ratio]);
+
+  const downloadCropResult = useCallback(async () => {
+    if (!cropExport) return;
+    setCropEncoding(true);
+    setError(null);
+    try {
+      const res = await fetch(cropExport.downloadUrl);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(formatApiDetail(err.detail));
+      }
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objectUrl;
+      a.download = cropExport.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(objectUrl);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "크롭 다운로드 실패");
+    } finally {
+      setCropEncoding(false);
+    }
+  }, [cropExport]);
 
   const captureGifSplit = useCallback(() => {
     const video = videoRef.current;
@@ -242,34 +332,6 @@ export function useVideoEditor() {
       setGifSaving(false);
     }
   }, [videoMeta, gifSegments, gifFormat]);
-
-  const runTrackingAnalysis = useCallback(async () => {
-    if (!videoMeta || !targetBbox || !videoRef.current) {
-      setError("먼저 플레이어에서 인물 영역을 드래그해 지정하세요.");
-      return;
-    }
-    setTrackingAnalyzing(true);
-    setError(null);
-    try {
-      const result = await trackPerson(
-        videoMeta.videoId,
-        videoRef.current.currentTime,
-        targetBbox,
-        {
-          autoTrack: trackingSettings.autoTrack,
-          predictMotion: trackingSettings.predictMotion,
-          smoothBoundary: trackingSettings.smoothBoundary,
-        }
-      );
-      setTrackingResult(result);
-      setAssignTargetMode(false);
-      setHasEdited(true);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "추적 분석 실패");
-    } finally {
-      setTrackingAnalyzing(false);
-    }
-  }, [videoMeta, targetBbox, trackingSettings]);
 
   const addSubtitle = useCallback(
     (text: string, preset: SubtitlePreset = "basic") => {
@@ -469,28 +531,11 @@ export function useVideoEditor() {
     try {
       const live = await collectExportItems();
       const payload = live.length > 0 ? live : hasEdited ? editData : live;
-      const reframe: ReframeConfig | null =
-        trackingResult &&
-        trackingResult.points.length > 0 &&
-        trackingSettings.aspectRatio !== "16:9"
-          ? {
-              enabled: true,
-              aspectRatio: trackingSettings.aspectRatio,
-              fps: trackingResult.fps,
-              videoWidth: trackingResult.width,
-              videoHeight: trackingResult.height,
-              points: trackingResult.points,
-              fixCenter: trackingSettings.fixCenter,
-              smoothBoundary: trackingSettings.smoothBoundary,
-              predictMotion: trackingSettings.predictMotion,
-            }
-          : null;
-
       const { downloadUrl, filename } = await exportVideo(
         videoMeta.videoId,
         payload,
         appliedSplit,
-        reframe
+        null
       );
       const res = await fetch(downloadUrl);
       if (!res.ok) {
@@ -551,15 +596,17 @@ export function useVideoEditor() {
     registerCanvas,
     registerVideo,
     linkedVideo,
-    trackingSettings,
-    setTrackingSettings,
-    trackingResult,
-    targetBbox,
-    setTargetBbox,
-    assignTargetMode,
-    toggleAssignTarget,
-    trackingAnalyzing,
-    runTrackingAnalysis,
+    editSubMode,
+    enterSplitMode,
+    enterCropMode,
+    cropSettings,
+    updateCropSettings,
+    cropNorm,
+    setCropArea,
+    cropEncoding,
+    cropExportReady: !!cropExport,
+    startCropEncode,
+    downloadCropResult,
     isGifMode,
     toggleGifMode,
     gifSegments,

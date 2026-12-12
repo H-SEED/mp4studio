@@ -6,9 +6,14 @@ import { Check, Clapperboard, Download, Film, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Controls } from "@/components/Controls";
-import { TrackingOverlay } from "@/components/TrackingOverlay";
+import { CropFabricOverlay } from "@/components/CropFabricOverlay";
 import { getVideoContentRect } from "@/lib/videoContentRect";
-import type { NormBbox, SplitLayout, TrackingPoint } from "@/types";
+import type {
+  CropUiSettings,
+  EditSubMode,
+  NormBbox,
+  SplitLayout,
+} from "@/types";
 
 interface VideoPlayerProps {
   videoSrc: string | null;
@@ -22,13 +27,12 @@ interface VideoPlayerProps {
   onRegisterVideo: (video: HTMLVideoElement | null) => void;
   /** API 메타 duration — 스트리밍 MP4에서 video.duration이 짧게 잡힐 때 보정 */
   metaDuration?: number;
-  trackingAssignMode?: boolean;
-  trackingPoints?: TrackingPoint[];
-  trackingFps?: number;
-  trackingVideoWidth?: number;
-  trackingVideoHeight?: number;
-  targetBbox?: NormBbox | null;
-  onTargetBboxChange?: (bbox: NormBbox | null) => void;
+  editSubMode?: EditSubMode;
+  onEnterSplitMode?: () => void;
+  onEnterCropMode?: () => void;
+  cropSettings?: CropUiSettings;
+  cropNorm?: NormBbox;
+  onCropChange?: (bbox: NormBbox) => void;
   isGifMode?: boolean;
   onToggleGifMode?: () => void;
   gifMarkers?: number[];
@@ -47,13 +51,12 @@ export function VideoPlayer({
   onRegisterCanvas,
   onRegisterVideo,
   metaDuration,
-  trackingAssignMode = false,
-  trackingPoints = [],
-  trackingFps = 30,
-  trackingVideoWidth = 0,
-  trackingVideoHeight = 0,
-  targetBbox = null,
-  onTargetBboxChange,
+  editSubMode = "crop",
+  onEnterSplitMode,
+  onEnterCropMode,
+  cropSettings,
+  cropNorm,
+  onCropChange,
   isGifMode = false,
   onToggleGifMode,
   gifMarkers = [],
@@ -329,26 +332,54 @@ export function VideoPlayer({
         {videoSrc ? (
           <div className="flex flex-wrap items-center justify-end gap-2">
             {isEditing ? (
-              <button
-                type="button"
-                onClick={() => onToggleGifMode?.()}
-                className={`btn-ghost-neon inline-flex items-center gap-1.5 text-xs sm:text-sm ${
-                  isGifMode ? "border-neon bg-neon/10 shadow-neon-sm" : ""
-                }`}
-              >
-                <Film className="h-4 w-4" />
-                움짤 편집
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => onToggleGifMode?.()}
+                  className={`btn-ghost-neon inline-flex items-center gap-1.5 text-xs sm:text-sm ${
+                    isGifMode ? "border-neon bg-neon/10 shadow-neon-sm" : ""
+                  }`}
+                >
+                  <Film className="h-4 w-4" />
+                  움짤 편집
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    editSubMode === "split"
+                      ? onEnterCropMode?.()
+                      : onEnterSplitMode?.()
+                  }
+                  className={`btn-ghost-neon inline-flex items-center gap-1.5 text-xs sm:text-sm ${
+                    editSubMode === "split"
+                      ? "border-neon bg-neon/10 shadow-neon-sm"
+                      : ""
+                  }`}
+                >
+                  <Clapperboard className="h-4 w-4" />
+                  {editSubMode === "split" ? "영역 크롭" : "분할 편집"}
+                </button>
+                {editSubMode === "crop" && !isGifMode ? (
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-neon bg-neon/15 px-2.5 py-1.5 text-[11px] font-semibold text-neon shadow-neon-sm sm:text-xs">
+                    <Check className="h-3.5 w-3.5" />
+                    영역 크롭 편집 진행중
+                  </span>
+                ) : null}
+              </>
             ) : null}
             <button
               type="button"
-              onClick={onToggleEdit}
+              onClick={() => {
+                if (isEditing && isGifMode) {
+                  onToggleGifMode?.();
+                } else {
+                  onToggleEdit();
+                }
+              }}
               className={`btn-ghost-neon inline-flex items-center gap-1.5 text-xs sm:text-sm ${
-                isEditing && !isGifMode
+                isEditing && editSubMode === "split"
                   ? "border-neon bg-neon/10 shadow-neon-sm"
-                  : isEditing && isGifMode
-                    ? ""
-                    : ""
+                  : ""
               }`}
             >
               {isEditing ? (
@@ -356,11 +387,7 @@ export function VideoPlayer({
               ) : (
                 <Clapperboard className="h-4 w-4" />
               )}
-              {isEditing
-                ? isGifMode
-                  ? "편집 완료"
-                  : "인물 추적 편집 진행중"
-                : "편집"}
+              {isEditing ? (isGifMode ? "편집 완료" : "편집 완료") : "편집"}
             </button>
           </div>
         ) : (
@@ -390,24 +417,25 @@ export function VideoPlayer({
               {!isEditing ? <SplitOverlay layout={splitLayout} /> : null}
             </div>
 
-            {isEditing && !isGifMode ? (
-              <TrackingOverlay
+            {isEditing &&
+            editSubMode === "crop" &&
+            !isGifMode &&
+            cropSettings &&
+            cropNorm &&
+            onCropChange ? (
+              <CropFabricOverlay
                 video={videoEl}
-                playbackTime={currentTime}
-                assignMode={trackingAssignMode}
-                points={trackingPoints}
-                fps={trackingFps}
-                videoWidth={trackingVideoWidth}
-                videoHeight={trackingVideoHeight}
-                targetBbox={targetBbox}
-                onBboxChange={onTargetBboxChange ?? (() => {})}
+                active
+                settings={cropSettings}
+                cropNorm={cropNorm}
+                onCropChange={onCropChange}
               />
             ) : null}
 
             <div
               ref={canvasWrapRef}
               className={`absolute z-[15] ${
-                isEditing && !trackingAssignMode && !isGifMode
+                isEditing && editSubMode === "split" && !isGifMode
                   ? "pointer-events-auto"
                   : "pointer-events-none"
               }`}
