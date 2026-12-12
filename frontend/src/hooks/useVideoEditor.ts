@@ -3,21 +3,37 @@
 import { fabric } from "fabric";
 import { useCallback, useRef, useState } from "react";
 
-import { exportVideo, extractVideo } from "@/lib/api";
+import { formatApiDetail } from "@/lib/apiErrors";
+import { exportGifClip, exportVideo, extractVideo, trackPerson } from "@/lib/api";
 import { buildExportEditItems } from "@/lib/exportOverlays";
 import type {
   EditItem,
+  GifClipSegment,
+  GifExportFormat,
+  NormBbox,
+  ReframeConfig,
   ShapeType,
   SplitLayout,
   SubtitlePreset,
+  TrackingResult,
+  TrackingSettings,
   VideoMeta,
 } from "@/types";
+import { GIF_CLIP_DURATION_SEC } from "@/types";
 
 const defaultSplit: SplitLayout = {
   type: "1",
   borderWidth: 2,
   aspectRatio: "16:9",
   splitArea: 0.5,
+};
+
+const defaultTrackingSettings: TrackingSettings = {
+  autoTrack: true,
+  fixCenter: false,
+  smoothBoundary: true,
+  predictMotion: false,
+  aspectRatio: "9:16",
 };
 
 function uuid() {
@@ -40,6 +56,19 @@ export function useVideoEditor() {
   const [editData, setEditData] = useState<EditItem[]>([]);
   const [splitLayout, setSplitLayout] = useState<SplitLayout>(defaultSplit);
   const [appliedSplit, setAppliedSplit] = useState<SplitLayout>(defaultSplit);
+  const [linkedVideo, setLinkedVideo] = useState<HTMLVideoElement | null>(null);
+  const [trackingSettings, setTrackingSettings] =
+    useState<TrackingSettings>(defaultTrackingSettings);
+  const [trackingResult, setTrackingResult] = useState<TrackingResult | null>(
+    null
+  );
+  const [targetBbox, setTargetBbox] = useState<NormBbox | null>(null);
+  const [assignTargetMode, setAssignTargetMode] = useState(false);
+  const [trackingAnalyzing, setTrackingAnalyzing] = useState(false);
+  const [isGifMode, setIsGifMode] = useState(false);
+  const [gifSegments, setGifSegments] = useState<GifClipSegment[]>([]);
+  const [gifFormat, setGifFormat] = useState<GifExportFormat>("webp");
+  const [gifSaving, setGifSaving] = useState(false);
 
   const registerCanvas = useCallback((canvas: fabric.Canvas | null) => {
     fabricRef.current = canvas;
@@ -47,6 +76,7 @@ export function useVideoEditor() {
 
   const registerVideo = useCallback((video: HTMLVideoElement | null) => {
     videoRef.current = video;
+    setLinkedVideo(video);
   }, []);
 
   const handleSearch = async () => {
@@ -58,6 +88,12 @@ export function useVideoEditor() {
     setIsEditing(false);
     setEditData([]);
     setElementPlacementPending(false);
+    setTrackingResult(null);
+    setTargetBbox(null);
+    setAssignTargetMode(false);
+    setTrackingSettings(defaultTrackingSettings);
+    setIsGifMode(false);
+    setGifSegments([]);
     try {
       const meta = await extractVideo(urlInput.trim());
       setVideoMeta(meta);
@@ -127,13 +163,113 @@ export function useVideoEditor() {
       setEditData(items);
       setElementPlacementPending(false);
       setIsEditing(false);
+      setIsGifMode(false);
       setHasEdited(true);
       fabricRef.current?.discardActiveObject();
       fabricRef.current?.renderAll();
     } else {
+      setAssignTargetMode(false);
       setIsEditing(true);
     }
   }, [collectExportItems, isEditing]);
+
+  const toggleAssignTarget = useCallback(() => {
+    setAssignTargetMode((v) => !v);
+  }, []);
+
+  const toggleGifMode = useCallback(() => {
+    setIsGifMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setIsEditing(true);
+        setAssignTargetMode(false);
+      }
+      return next;
+    });
+  }, []);
+
+  const captureGifSplit = useCallback(() => {
+    const video = videoRef.current;
+    if (!video || gifSegments.length >= 4) return;
+
+    const marker = video.currentTime;
+    const maxDur = exportDurationSec();
+    let start = marker;
+    let dur = GIF_CLIP_DURATION_SEC;
+    if (start + dur > maxDur) {
+      start = Math.max(0, maxDur - dur);
+      dur = Math.min(dur, Math.max(0.5, maxDur - start));
+    }
+
+    setGifSegments((prev) => [
+      ...prev,
+      { markerTime: marker, startTime: start, duration: dur },
+    ]);
+    setHasEdited(true);
+  }, [exportDurationSec, gifSegments.length]);
+
+  const resetGifClips = useCallback(() => {
+    setGifSegments([]);
+  }, []);
+
+  const saveGifClip = useCallback(async () => {
+    if (!videoMeta || gifSegments.length === 0) return;
+    setGifSaving(true);
+    setError(null);
+    try {
+      const { downloadUrl, filename } = await exportGifClip(
+        videoMeta.videoId,
+        gifSegments,
+        gifFormat
+      );
+      const res = await fetch(downloadUrl);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(formatApiDetail(err.detail));
+      }
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objectUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(objectUrl);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "움짤 저장 실패");
+    } finally {
+      setGifSaving(false);
+    }
+  }, [videoMeta, gifSegments, gifFormat]);
+
+  const runTrackingAnalysis = useCallback(async () => {
+    if (!videoMeta || !targetBbox || !videoRef.current) {
+      setError("먼저 플레이어에서 인물 영역을 드래그해 지정하세요.");
+      return;
+    }
+    setTrackingAnalyzing(true);
+    setError(null);
+    try {
+      const result = await trackPerson(
+        videoMeta.videoId,
+        videoRef.current.currentTime,
+        targetBbox,
+        {
+          autoTrack: trackingSettings.autoTrack,
+          predictMotion: trackingSettings.predictMotion,
+          smoothBoundary: trackingSettings.smoothBoundary,
+        }
+      );
+      setTrackingResult(result);
+      setAssignTargetMode(false);
+      setHasEdited(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "추적 분석 실패");
+    } finally {
+      setTrackingAnalyzing(false);
+    }
+  }, [videoMeta, targetBbox, trackingSettings]);
 
   const addSubtitle = useCallback(
     (text: string, preset: SubtitlePreset = "basic") => {
@@ -333,10 +469,28 @@ export function useVideoEditor() {
     try {
       const live = await collectExportItems();
       const payload = live.length > 0 ? live : hasEdited ? editData : live;
+      const reframe: ReframeConfig | null =
+        trackingResult &&
+        trackingResult.points.length > 0 &&
+        trackingSettings.aspectRatio !== "16:9"
+          ? {
+              enabled: true,
+              aspectRatio: trackingSettings.aspectRatio,
+              fps: trackingResult.fps,
+              videoWidth: trackingResult.width,
+              videoHeight: trackingResult.height,
+              points: trackingResult.points,
+              fixCenter: trackingSettings.fixCenter,
+              smoothBoundary: trackingSettings.smoothBoundary,
+              predictMotion: trackingSettings.predictMotion,
+            }
+          : null;
+
       const { downloadUrl, filename } = await exportVideo(
         videoMeta.videoId,
         payload,
-        appliedSplit
+        appliedSplit,
+        reframe
       );
       const res = await fetch(downloadUrl);
       if (!res.ok) {
@@ -396,5 +550,24 @@ export function useVideoEditor() {
     finishElementPlacement,
     registerCanvas,
     registerVideo,
+    linkedVideo,
+    trackingSettings,
+    setTrackingSettings,
+    trackingResult,
+    targetBbox,
+    setTargetBbox,
+    assignTargetMode,
+    toggleAssignTarget,
+    trackingAnalyzing,
+    runTrackingAnalysis,
+    isGifMode,
+    toggleGifMode,
+    gifSegments,
+    gifFormat,
+    setGifFormat,
+    captureGifSplit,
+    resetGifClips,
+    saveGifClip,
+    gifSaving,
   };
 }

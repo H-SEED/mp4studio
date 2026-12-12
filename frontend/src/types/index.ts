@@ -45,3 +45,59 @@ export interface VideoMeta {
 }
 
 export type SubtitlePreset = "basic" | "emphasis" | "bubble";
+
+export type CropAspectRatio = "9:16" | "1:1" | "3:4" | "16:9";
+
+export interface TrackingPoint {
+  frame: number;
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+}
+
+export interface TrackingResult {
+  fps: number;
+  width: number;
+  height: number;
+  startFrame: number;
+  points: TrackingPoint[];
+}
+
+export interface NormBbox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface TrackingSettings {
+  autoTrack: boolean;
+  fixCenter: boolean;
+  smoothBoundary: boolean;
+  predictMotion: boolean;
+  aspectRatio: CropAspectRatio;
+}
+
+export const GIF_CLIP_DURATION_SEC = 2.5;
+
+export interface GifClipSegment {
+  /** 캡처 시점(마커 표시용) */
+  markerTime: number;
+  startTime: number;
+  duration: number;
+}
+
+export type GifExportFormat = "gif" | "webp";
+
+export interface ReframeConfig {
+  enabled: boolean;
+  aspectRatio: CropAspectRatio;
+  fps: number;
+  videoWidth: number;
+  videoHeight: number;
+  points: TrackingPoint[];
+  fixCenter: boolean;
+  smoothBoundary: boolean;
+  predictMotion: boolean;
+}

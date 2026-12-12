@@ -29,6 +29,7 @@ mp4studio/
 - Node.js 18+
 - Python 3.10+
 - `ffmpeg`, **최신 `yt-dlp` 바이너리** (시스템 Python 3.8용 pip yt-dlp는 구버전·deprecated 경고 — 아래 참고)
+- **인물 추적:** `opencv-contrib-python-headless` (`pip install -r backend/requirements.txt`에 포함)
 - (선택) Bento4 `mp4fragment` — 없으면 FFmpeg 출력만 사용
 
 ### yt-dlp (SOOP / 유튜브 등)

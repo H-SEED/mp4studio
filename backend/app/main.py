@@ -12,10 +12,23 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from urllib.parse import quote, unquote
 
-from app.schemas import ExportRequest, ExportResponse, ExtractRequest, ExtractResponse
+from app.schemas import (
+    ExportRequest,
+    ExportResponse,
+    ExtractRequest,
+    ExtractResponse,
+    TrackRequest,
+    GifExportRequest,
+    TrackResponse,
+    TrackingPoint,
+)
 from app.services.encoder_ffmpeg import probe_duration_sec, render_edited_video, safe_filename
+from app.services.gif_export import render_gif_split
 from app.services.export_source import materialize_source_mp4
 from app.services.packager_bento4 import optimize_with_bento4
+from app.services.reframe_ffmpeg import apply_tracking_reframe
+from app.services.opencv_util import opencv_available, require_cv2
+from app.services.tracker import track_person_in_video
 from app.services.extractor import extract_video_info, get_session
 from app.services.stream_merge import iter_hls_remux, iter_merged_mp4
 from app.services.hls_proxy import (
@@ -55,7 +68,115 @@ def root():
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    return {
+        "status": "ok",
+        "tracking": {"opencv": opencv_available()},
+    }
+
+
+def _probe_video_dims(media_path: str) -> tuple[int, int]:
+    if opencv_available():
+        try:
+            cv2 = require_cv2()
+            cap = cv2.VideoCapture(media_path)
+            w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+            h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+            cap.release()
+            if w > 0 and h > 0:
+                return w, h
+        except Exception:
+            pass
+
+    import subprocess
+
+    try:
+        result = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=width,height",
+                "-of",
+                "csv=p=0:s=x",
+                media_path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        if result.returncode == 0 and "x" in result.stdout:
+            w_str, h_str = result.stdout.strip().split("x", 1)
+            w, h = int(w_str), int(h_str)
+            if w > 0 and h > 0:
+                return w, h
+    except Exception:
+        pass
+    return 0, 0
+
+
+@app.post("/api/track", response_model=TrackResponse)
+def api_track(body: TrackRequest):
+    session = get_session(body.video_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="영상 세션을 찾을 수 없습니다.")
+
+    if not opencv_available():
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "인물 추적에 OpenCV가 필요합니다. backend에서 "
+                "`pip install -r requirements.txt` 실행 후 uvicorn을 재시작하세요."
+            ),
+        )
+
+    work_dir = tempfile.mkdtemp(prefix="track_work_")
+    try:
+        meta_dur = float(session.duration) if session.duration else 0.0
+        cap_dur = int(min(meta_dur + 5, 600)) if meta_dur > 0 else 125
+        source_path = materialize_source_mp4(
+            session,
+            work_dir,
+            cap_dur,
+            api_origin=api_public_origin,
+        )
+        vw, vh = _probe_video_dims(source_path)
+        if vw <= 0 or vh <= 0:
+            raise HTTPException(status_code=500, detail="영상 해상도를 확인할 수 없습니다.")
+
+        bx = max(0, round(body.bbox.x * vw))
+        by = max(0, round(body.bbox.y * vh))
+        bw = max(8, round(body.bbox.w * vw))
+        bh = max(8, round(body.bbox.h * vh))
+        bx = min(bx, max(0, vw - bw))
+        by = min(by, max(0, vh - bh))
+
+        tracked = track_person_in_video(
+            source_path,
+            start_time_sec=body.time_sec,
+            bbox_px=(int(bx), int(by), int(bw), int(bh)),
+            meta_width=vw,
+            meta_height=vh,
+            smooth_window=9 if body.smooth_boundary else 1,
+            predict_motion=body.predict_motion,
+        )
+        points = [TrackingPoint(**p) for p in tracked["points"]]
+        return TrackResponse(
+            fps=float(tracked["fps"]),
+            width=int(tracked["width"]),
+            height=int(tracked["height"]),
+            start_frame=int(tracked["start_frame"]),
+            points=points,
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"추적 실패: {e}") from e
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
 
 
 @app.post("/api/extract", response_model=ExtractResponse)
@@ -409,7 +530,14 @@ def api_export(body: ExportRequest):
         if meta_dur > 0:
             max_dur = min(max_dur, int(meta_dur) + 2)
         has_png = any(it.overlayPng for it in body.edit_data)
-        plain = body.split_layout.type == "1" and not has_png
+        reframe = body.reframe
+        has_reframe = bool(
+            reframe
+            and reframe.enabled
+            and reframe.points
+            and reframe.aspect_ratio != "16:9"
+        )
+        plain = body.split_layout.type == "1" and not has_png and not has_reframe
         if plain:
             output_path = source_path
             frag_path = os.path.join(work_dir, "fragmented_output.mp4")
@@ -423,6 +551,26 @@ def api_export(body: ExportRequest):
                 work_dir,
                 max_duration=max_dur,
             )
+
+        if has_reframe and reframe is not None:
+            reframed_path = os.path.join(work_dir, "reframed_output.mp4")
+            vw = reframe.video_width or _probe_video_dims(output_path)[0]
+            vh = reframe.video_height or _probe_video_dims(output_path)[1]
+            if vw <= 0 or vh <= 0:
+                vw, vh = _probe_video_dims(source_path)
+            apply_tracking_reframe(
+                output_path,
+                reframed_path,
+                points=[p.model_dump() for p in reframe.points],
+                fps=reframe.fps or 30.0,
+                video_w=vw,
+                video_h=vh,
+                aspect_ratio=reframe.aspect_ratio,
+                fix_vertical_center=reframe.fix_center,
+                max_duration=max_dur,
+            )
+            output_path = reframed_path
+
         filename = safe_filename(session.title)
         EXPORT_JOBS[job_id] = {"path": output_path, "filename": filename}
 
@@ -433,6 +581,67 @@ def api_export(body: ExportRequest):
     except Exception as e:
         shutil.rmtree(work_dir, ignore_errors=True)
         raise HTTPException(status_code=500, detail=f"인코딩 실패: {e}") from e
+
+
+def _gif_filename(title: str, fmt: str) -> str:
+    base = safe_filename(title).replace(".mp4", "").replace(".MP4", "")
+    ext = "webp" if fmt == "webp" else "gif"
+    return f"{base}_clips.{ext}"
+
+
+@app.post("/api/export/gif", response_model=ExportResponse)
+def api_export_gif(body: GifExportRequest):
+    session = get_session(body.video_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="영상 세션을 찾을 수 없습니다.")
+
+    job_id = str(uuid.uuid4())
+    work_dir = tempfile.mkdtemp(prefix="gif_export_")
+
+    try:
+        meta_dur = float(session.duration) if session.duration else 0.0
+        cap_dur = int(min(meta_dur + 5, 600)) if meta_dur > 0 else 125
+        source_path = materialize_source_mp4(
+            session,
+            work_dir,
+            cap_dur,
+            api_origin=api_public_origin,
+        )
+        probed = probe_duration_sec(source_path)
+        max_t = probed if probed > 0 else float(cap_dur)
+
+        seg_pairs: list[tuple[float, float]] = []
+        for seg in body.segments:
+            start = max(0.0, float(seg.start_time))
+            dur = float(seg.duration)
+            if start + dur > max_t:
+                dur = max(0.5, max_t - start)
+            seg_pairs.append((start, dur))
+
+        ext = body.format
+        out_path = os.path.join(work_dir, f"output.{ext}")
+        render_gif_split(
+            source_path,
+            out_path,
+            segments=seg_pairs,
+            fmt=body.format,
+            fps=body.fps,
+            width=body.width,
+        )
+        filename = _gif_filename(session.title, ext)
+        media = "image/webp" if ext == "webp" else "image/gif"
+        EXPORT_JOBS[job_id] = {
+            "path": out_path,
+            "filename": filename,
+            "media_type": media,
+        }
+        return ExportResponse(
+            download_url=f"/api/download/{job_id}",
+            filename=filename,
+        )
+    except Exception as e:
+        shutil.rmtree(work_dir, ignore_errors=True)
+        raise HTTPException(status_code=500, detail=f"움짤 생성 실패: {e}") from e
 
 
 def _attachment_disposition(filename: str) -> str:
@@ -452,9 +661,11 @@ def api_download(job_id: str):
     if not path or not Path(path).is_file():
         raise HTTPException(status_code=404, detail="다운로드 파일을 찾을 수 없습니다.")
 
+    media_type = job.get("media_type") or "video/mp4"
+
     return FileResponse(
         path,
-        media_type="video/mp4",
+        media_type=media_type,
         filename=filename,
         headers={"Content-Disposition": _attachment_disposition(filename)},
     )

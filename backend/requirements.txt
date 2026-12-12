@@ -3,5 +3,6 @@ uvicorn[standard]==0.32.1
 pydantic==2.10.3
 python-multipart==0.0.19
 httpx==0.28.1
+opencv-contrib-python-headless==4.10.0.84
 # yt-dlp: 시스템 바이너리 사용 권장 (pip 선택 시 아래 주석 해제)
 # yt-dlp>=2024.10.22

@@ -2,12 +2,13 @@
 
 import { fabric } from "fabric";
 import Hls from "hls.js";
-import { Download, Loader2, Pencil } from "lucide-react";
+import { Check, Clapperboard, Download, Film, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Controls } from "@/components/Controls";
+import { TrackingOverlay } from "@/components/TrackingOverlay";
 import { getVideoContentRect } from "@/lib/videoContentRect";
-import type { SplitLayout } from "@/types";
+import type { NormBbox, SplitLayout, TrackingPoint } from "@/types";
 
 interface VideoPlayerProps {
   videoSrc: string | null;
@@ -21,6 +22,18 @@ interface VideoPlayerProps {
   onRegisterVideo: (video: HTMLVideoElement | null) => void;
   /** API 메타 duration — 스트리밍 MP4에서 video.duration이 짧게 잡힐 때 보정 */
   metaDuration?: number;
+  trackingAssignMode?: boolean;
+  trackingPoints?: TrackingPoint[];
+  trackingFps?: number;
+  trackingVideoWidth?: number;
+  trackingVideoHeight?: number;
+  targetBbox?: NormBbox | null;
+  onTargetBboxChange?: (bbox: NormBbox | null) => void;
+  isGifMode?: boolean;
+  onToggleGifMode?: () => void;
+  gifMarkers?: number[];
+  onCaptureGif?: () => void;
+  gifCaptureDisabled?: boolean;
 }
 
 export function VideoPlayer({
@@ -34,6 +47,18 @@ export function VideoPlayer({
   onRegisterCanvas,
   onRegisterVideo,
   metaDuration,
+  trackingAssignMode = false,
+  trackingPoints = [],
+  trackingFps = 30,
+  trackingVideoWidth = 0,
+  trackingVideoHeight = 0,
+  targetBbox = null,
+  onTargetBboxChange,
+  isGifMode = false,
+  onToggleGifMode,
+  gifMarkers = [],
+  onCaptureGif,
+  gifCaptureDisabled = false,
 }: VideoPlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -46,6 +71,7 @@ export function VideoPlayer({
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [muted, setMuted] = useState(false);
+  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
 
   const syncCanvasSize = useCallback(() => {
     const video = videoRef.current;
@@ -64,8 +90,13 @@ export function VideoPlayer({
   }, []);
 
   useEffect(() => {
-    onRegisterVideo(videoRef.current);
-    return () => onRegisterVideo(null);
+    const el = videoRef.current;
+    setVideoEl(el);
+    onRegisterVideo(el);
+    return () => {
+      setVideoEl(null);
+      onRegisterVideo(null);
+    };
   }, [onRegisterVideo, videoSrc]);
 
   const resolveDuration = useCallback(
@@ -296,16 +327,42 @@ export function VideoPlayer({
           ) : null}
         </div>
         {videoSrc ? (
-          <button
-            type="button"
-            onClick={onToggleEdit}
-            className={`btn-ghost-neon inline-flex items-center gap-2 ${
-              isEditing ? "border-neon bg-neon/10 shadow-neon-sm" : ""
-            }`}
-          >
-            <Pencil className="h-4 w-4" />
-            {isEditing ? "편집 완료" : "편집"}
-          </button>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {isEditing ? (
+              <button
+                type="button"
+                onClick={() => onToggleGifMode?.()}
+                className={`btn-ghost-neon inline-flex items-center gap-1.5 text-xs sm:text-sm ${
+                  isGifMode ? "border-neon bg-neon/10 shadow-neon-sm" : ""
+                }`}
+              >
+                <Film className="h-4 w-4" />
+                움짤 편집
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={onToggleEdit}
+              className={`btn-ghost-neon inline-flex items-center gap-1.5 text-xs sm:text-sm ${
+                isEditing && !isGifMode
+                  ? "border-neon bg-neon/10 shadow-neon-sm"
+                  : isEditing && isGifMode
+                    ? ""
+                    : ""
+              }`}
+            >
+              {isEditing ? (
+                <Check className="h-4 w-4" />
+              ) : (
+                <Clapperboard className="h-4 w-4" />
+              )}
+              {isEditing
+                ? isGifMode
+                  ? "편집 완료"
+                  : "인물 추적 편집 진행중"
+                : "편집"}
+            </button>
+          </div>
         ) : (
           <span className="h-10" />
         )}
@@ -330,13 +387,29 @@ export function VideoPlayer({
                 playsInline
                 onClick={togglePlay}
               />
-              <SplitOverlay layout={splitLayout} />
+              {!isEditing ? <SplitOverlay layout={splitLayout} /> : null}
             </div>
+
+            {isEditing && !isGifMode ? (
+              <TrackingOverlay
+                video={videoEl}
+                playbackTime={currentTime}
+                assignMode={trackingAssignMode}
+                points={trackingPoints}
+                fps={trackingFps}
+                videoWidth={trackingVideoWidth}
+                videoHeight={trackingVideoHeight}
+                targetBbox={targetBbox}
+                onBboxChange={onTargetBboxChange ?? (() => {})}
+              />
+            ) : null}
 
             <div
               ref={canvasWrapRef}
               className={`absolute z-[15] ${
-                isEditing ? "pointer-events-auto" : "pointer-events-none"
+                isEditing && !trackingAssignMode && !isGifMode
+                  ? "pointer-events-auto"
+                  : "pointer-events-none"
               }`}
             >
               <canvas ref={canvasRef} className="block h-full w-full" />
@@ -351,6 +424,10 @@ export function VideoPlayer({
               onToggleMute={toggleMute}
               muted={muted}
               onFullscreen={fullscreen}
+              gifMode={isEditing && isGifMode}
+              gifMarkers={gifMarkers}
+              onCaptureGif={onCaptureGif}
+              gifCaptureDisabled={gifCaptureDisabled}
             />
           </>
         )}
