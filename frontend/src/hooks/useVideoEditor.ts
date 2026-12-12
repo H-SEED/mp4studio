@@ -76,9 +76,13 @@ export function useVideoEditor() {
   const [gifSegments, setGifSegments] = useState<GifClipSegment[]>([]);
   const [gifFormat, setGifFormat] = useState<GifExportFormat>("webp");
   const [gifSaving, setGifSaving] = useState(false);
+  const [overlayCanvas, setOverlayCanvas] = useState<fabric.Canvas | null>(
+    null
+  );
 
   const registerCanvas = useCallback((canvas: fabric.Canvas | null) => {
     fabricRef.current = canvas;
+    setOverlayCanvas(canvas);
   }, []);
 
   const registerVideo = useCallback((video: HTMLVideoElement | null) => {
@@ -232,10 +236,12 @@ export function useVideoEditor() {
     setCropExport(null);
     try {
       const norm = clampNormBbox(cropNorm);
+      const overlays = await collectExportItems();
       const { downloadUrl, filename } = await exportCropVideo(
         videoMeta.videoId,
         norm,
-        cropSettings.ratio
+        cropSettings.ratio,
+        overlays
       );
       setCropExport({ downloadUrl, filename });
       setHasEdited(true);
@@ -244,7 +250,13 @@ export function useVideoEditor() {
     } finally {
       setCropEncoding(false);
     }
-  }, [videoMeta, cropNorm, cropSettings.boxActive, cropSettings.ratio]);
+  }, [
+    videoMeta,
+    cropNorm,
+    cropSettings.boxActive,
+    cropSettings.ratio,
+    collectExportItems,
+  ]);
 
   const downloadCropResult = useCallback(async () => {
     if (!cropExport) return;
@@ -585,6 +597,7 @@ export function useVideoEditor() {
     registerCanvas,
     registerVideo,
     linkedVideo,
+    overlayCanvas,
     editSubMode: (isGifMode ? "gif" : "crop") as EditSubMode,
     cropSettings,
     updateCropSettings,

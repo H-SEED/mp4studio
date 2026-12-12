@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import type { fabric } from "fabric";
+import { useEffect, useRef, useState } from "react";
 
 import type { CropRatio, NormBbox } from "@/types";
 
@@ -8,14 +9,33 @@ interface ManualCropPreviewProps {
   video: HTMLVideoElement | null;
   cropNorm: NormBbox;
   ratio: CropRatio;
+  overlayCanvas: fabric.Canvas | null;
 }
 
 export function ManualCropPreview({
   video,
   cropNorm,
   ratio,
+  overlayCanvas,
 }: ManualCropPreviewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [overlayRevision, setOverlayRevision] = useState(0);
+
+  useEffect(() => {
+    const fc = overlayCanvas;
+    if (!fc) return;
+    const bump = () => setOverlayRevision((n) => n + 1);
+    fc.on("object:added", bump);
+    fc.on("object:removed", bump);
+    fc.on("object:modified", bump);
+    fc.on("text:changed", bump);
+    return () => {
+      fc.off("object:added", bump);
+      fc.off("object:removed", bump);
+      fc.off("object:modified", bump);
+      fc.off("text:changed", bump);
+    };
+  }, [overlayCanvas]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -30,7 +50,9 @@ export function ManualCropPreview({
       if (!vw || !vh) return;
 
       const displayW = canvas.clientWidth || 280;
-      const displayH = canvas.clientHeight || Math.round(displayW * (ratio === "9:16" ? 16 / 9 : 1));
+      const displayH =
+        canvas.clientHeight ||
+        Math.round(displayW * (ratio === "9:16" ? 16 / 9 : 1));
       canvas.width = displayW;
       canvas.height = displayH;
 
@@ -45,6 +67,37 @@ export function ManualCropPreview({
         ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
       } catch {
         /* not ready */
+      }
+
+      const fc = overlayCanvas;
+      if (fc && fc.getObjects().length > 0) {
+        const cW = fc.getWidth();
+        const cH = fc.getHeight();
+        if (cW > 0 && cH > 0) {
+          fc.renderAll();
+          const layer =
+            (fc as fabric.Canvas & { lowerCanvasEl?: HTMLCanvasElement })
+              .lowerCanvasEl ?? fc.getElement();
+          const fx = cropNorm.x * cW;
+          const fy = cropNorm.y * cH;
+          const fw = cropNorm.w * cW;
+          const fh = cropNorm.h * cH;
+          try {
+            ctx.drawImage(
+              layer,
+              fx,
+              fy,
+              fw,
+              fh,
+              0,
+              0,
+              canvas.width,
+              canvas.height
+            );
+          } catch {
+            /* layer not ready */
+          }
+        }
       }
     };
 
@@ -65,7 +118,7 @@ export function ManualCropPreview({
       video.removeEventListener("seeked", draw);
       video.removeEventListener("loadeddata", draw);
     };
-  }, [video, cropNorm, ratio]);
+  }, [video, cropNorm, ratio, overlayCanvas, overlayRevision]);
 
   const ratioClass =
     ratio === "9:16"

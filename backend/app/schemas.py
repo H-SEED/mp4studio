@@ -139,6 +139,7 @@ class CropExportRequest(BaseModel):
     video_id: str
     crop: BboxNorm
     ratio: CropExportRatio = "9:16"
+    edit_data: List[EditItem] = Field(default_factory=list)
 
 
 class GifExportRequest(BaseModel):

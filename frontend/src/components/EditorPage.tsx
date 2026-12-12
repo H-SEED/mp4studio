@@ -98,6 +98,7 @@ export default function EditorPage() {
         <CropPreviewPanel
           visible={cropMode}
           video={editor.linkedVideo}
+          overlayCanvas={editor.overlayCanvas}
           cropNorm={editor.cropNorm}
           settings={editor.cropSettings}
           encoding={editor.cropEncoding}

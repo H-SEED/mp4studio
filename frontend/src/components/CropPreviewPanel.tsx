@@ -2,6 +2,8 @@
 
 import { Download, Loader2, ScanEye } from "lucide-react";
 
+import type { fabric } from "fabric";
+
 import { ManualCropPreview } from "@/components/ManualCropPreview";
 import { outputResolutionLabel } from "@/lib/cropBox";
 import type { CropUiSettings, NormBbox } from "@/types";
@@ -9,6 +11,7 @@ import type { CropUiSettings, NormBbox } from "@/types";
 interface CropPreviewPanelProps {
   visible: boolean;
   video: HTMLVideoElement | null;
+  overlayCanvas: fabric.Canvas | null;
   cropNorm: NormBbox;
   settings: CropUiSettings;
   encoding: boolean;
@@ -19,6 +22,7 @@ interface CropPreviewPanelProps {
 export function CropPreviewPanel({
   visible,
   video,
+  overlayCanvas,
   cropNorm,
   settings,
   encoding,
@@ -52,6 +56,7 @@ export function CropPreviewPanel({
             video={video}
             cropNorm={cropNorm}
             ratio={settings.ratio}
+            overlayCanvas={overlayCanvas}
           />
         ) : (
           <div className="flex aspect-[9/16] max-h-[420px] w-full max-w-[240px] items-center justify-center rounded-xl border border-dashed border-white/15 bg-black/50 text-center text-[11px] text-gray-500">

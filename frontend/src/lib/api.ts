@@ -76,7 +76,8 @@ export async function trackPerson(
 export async function exportCropVideo(
   videoId: string,
   crop: NormBbox,
-  ratio: CropRatio
+  ratio: CropRatio,
+  editData: EditItem[] = []
 ): Promise<{ downloadUrl: string; filename: string }> {
   const res = await fetch(`${API_BASE}/api/export/crop`, {
     method: "POST",
@@ -85,6 +86,24 @@ export async function exportCropVideo(
       video_id: videoId,
       ratio,
       crop: { x: crop.x, y: crop.y, w: crop.w, h: crop.h },
+      edit_data: editData.map((item) => ({
+        id: item.id,
+        type: item.type,
+        content: item.content,
+        shapeType: item.shapeType,
+        x: item.x,
+        y: item.y,
+        width: item.width,
+        height: item.height,
+        scaleX: item.scaleX,
+        scaleY: item.scaleY,
+        angle: item.angle ?? 0,
+        color: item.color,
+        fontSize: item.fontSize,
+        startTime: item.startTime,
+        endTime: item.endTime,
+        overlayPng: item.overlayPng,
+      })),
     }),
   });
   if (!res.ok) {

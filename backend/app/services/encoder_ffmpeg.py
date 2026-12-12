@@ -194,6 +194,38 @@ def _save_overlay_pngs(
     return saved
 
 
+def overlay_png_filters_on_crop(
+    entries: List[Tuple[EditItem, str]],
+    base_label: str,
+    *,
+    source_w: int,
+    source_h: int,
+    crop_x: int,
+    crop_y: int,
+    crop_w: int,
+    crop_h: int,
+) -> Tuple[str, str]:
+    """Overlay PNG 좌표(원본 영상 0~1)를 크롭·스케일 이후 프레임 기준으로 변환."""
+    parts: List[str] = []
+    current = base_label
+    cw = max(1, crop_w)
+    ch = max(1, crop_h)
+    for idx, (item, _) in enumerate(entries):
+        input_idx = idx + 1
+        out = f"[ov{idx}]"
+        enable = f"enable='between(t,{item.startTime},{item.endTime})'"
+        x_px = float(item.x) * source_w - crop_x
+        y_px = float(item.y) * source_h - crop_y
+        x = f"trunc({x_px}/{cw}*main_w)"
+        y = f"trunc({y_px}/{ch}*main_h)"
+        parts.append(
+            f"{current}[{input_idx}:v]overlay=x={x}:y={y}:{enable}:"
+            f"eof_action=pass:format=auto{out};"
+        )
+        current = out
+    return "".join(parts), current
+
+
 def _overlay_png_filters(
     entries: List[Tuple[EditItem, str]], base_label: str
 ) -> Tuple[str, str]:

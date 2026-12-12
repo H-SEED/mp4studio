@@ -692,6 +692,10 @@ def api_export_crop(body: CropExportRequest):
             crop_w=cw,
             crop_h=ch,
             ratio=body.ratio,
+            source_w=vw,
+            source_h=vh,
+            edit_data=body.edit_data,
+            work_dir=work_dir,
         )
         base = safe_filename(session.title).replace(".mp4", "").replace(".MP4", "")
         tag = "9x16" if body.ratio == "9:16" else "1x1"
