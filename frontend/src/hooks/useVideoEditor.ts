@@ -36,6 +36,7 @@ const defaultSplit: SplitLayout = {
 
 const defaultCropSettings: CropUiSettings = {
   ratio: "9:16",
+  boxActive: false,
   allowDrag: true,
   showGuides: true,
   fixCenter: false,
@@ -187,9 +188,18 @@ export function useVideoEditor() {
     });
   }, []);
 
+  const hideCropBox = useCallback(() => {
+    setCropSettings((prev) =>
+      prev.boxActive ? { ...prev, boxActive: false } : prev
+    );
+  }, []);
+
   const updateCropSettings = useCallback((next: CropUiSettings) => {
     setCropSettings((prev) => {
-      if (prev.ratio !== next.ratio) {
+      if (
+        prev.ratio !== next.ratio ||
+        (!prev.boxActive && next.boxActive)
+      ) {
         setCropNorm(defaultCropNorm(next.ratio));
         setCropExport(null);
       }
@@ -213,6 +223,10 @@ export function useVideoEditor() {
 
   const startCropEncode = useCallback(async () => {
     if (!videoMeta) return;
+    if (!cropSettings.boxActive) {
+      setError("크롭 사각형을 활성화한 뒤 인코딩하세요.");
+      return;
+    }
     setCropEncoding(true);
     setError(null);
     setCropExport(null);
@@ -230,7 +244,7 @@ export function useVideoEditor() {
     } finally {
       setCropEncoding(false);
     }
-  }, [videoMeta, cropNorm, cropSettings.ratio]);
+  }, [videoMeta, cropNorm, cropSettings.boxActive, cropSettings.ratio]);
 
   const downloadCropResult = useCallback(async () => {
     if (!cropExport) return;
@@ -318,6 +332,7 @@ export function useVideoEditor() {
       const canvas = fabricRef.current;
       if (!canvas) return;
       ensureEditing();
+      hideCropBox();
       setElementPlacementPending(true);
       const id = uuid();
       const video = videoRef.current;
@@ -373,7 +388,7 @@ export function useVideoEditor() {
       canvas.selection = true;
       canvas.renderAll();
     },
-    [attachObjectData, ensureEditing]
+    [attachObjectData, ensureEditing, hideCropBox]
   );
 
   const finishElementPlacement = useCallback(() => {
@@ -393,6 +408,7 @@ export function useVideoEditor() {
       const canvas = fabricRef.current;
       if (!canvas) return;
       ensureEditing();
+      hideCropBox();
       setElementPlacementPending(true);
       const id = uuid();
       const video = videoRef.current;
@@ -424,7 +440,7 @@ export function useVideoEditor() {
       canvas.selection = true;
       canvas.renderAll();
     },
-    [attachObjectData, ensureEditing]
+    [attachObjectData, ensureEditing, hideCropBox]
   );
 
   const addShape = useCallback(
@@ -432,6 +448,7 @@ export function useVideoEditor() {
       const canvas = fabricRef.current;
       if (!canvas) return;
       ensureEditing();
+      hideCropBox();
       setElementPlacementPending(true);
       const id = uuid();
       const video = videoRef.current;
@@ -497,7 +514,7 @@ export function useVideoEditor() {
       canvas.selection = true;
       canvas.renderAll();
     },
-    [attachObjectData, ensureEditing]
+    [attachObjectData, ensureEditing, hideCropBox]
   );
 
   const handleDownload = async () => {

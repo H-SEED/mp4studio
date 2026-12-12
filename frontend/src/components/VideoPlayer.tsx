@@ -298,6 +298,12 @@ export function VideoPlayer({
     containerRef.current?.requestFullscreen?.();
   };
 
+  const cropBoxBlocksCanvas =
+    Boolean(cropSettings?.boxActive) &&
+    isEditing &&
+    editSubMode === "crop" &&
+    !isGifMode;
+
   return (
     <div className="relative mx-auto w-full max-w-5xl px-4">
       <div className="mb-3 flex items-center justify-between gap-2">
@@ -388,7 +394,7 @@ export function VideoPlayer({
             {isEditing &&
             editSubMode === "crop" &&
             !isGifMode &&
-            cropSettings &&
+            cropSettings?.boxActive &&
             cropNorm &&
             onCropChange ? (
               <CropFabricOverlay
@@ -402,12 +408,10 @@ export function VideoPlayer({
 
             <div
               ref={canvasWrapRef}
-              className={`absolute z-[15] ${
-                isEditing && editSubMode === "crop" && !isGifMode
-                  ? "pointer-events-none"
-                  : isEditing && !isGifMode
-                    ? "pointer-events-auto"
-                    : "pointer-events-none"
+              className={`absolute z-[22] ${
+                isEditing && !isGifMode && !cropBoxBlocksCanvas
+                  ? "pointer-events-auto"
+                  : "pointer-events-none"
               }`}
             >
               <canvas ref={canvasRef} className="block h-full w-full" />

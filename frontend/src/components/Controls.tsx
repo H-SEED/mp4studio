@@ -43,7 +43,7 @@ export function Controls({
       : 0;
 
   return (
-    <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/90 via-black/50 to-transparent px-4 pb-3 pt-10">
+    <div className="pointer-events-auto absolute inset-x-0 bottom-0 z-[40] bg-gradient-to-t from-black/90 via-black/50 to-transparent px-4 pb-3 pt-10">
       <div className="flex items-center gap-2 sm:gap-3">
         <button
           type="button"

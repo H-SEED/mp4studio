@@ -47,18 +47,28 @@ export function CropPreviewPanel({
       </header>
 
       <div className="flex-1 space-y-4 overflow-y-auto p-4">
-        <ManualCropPreview
-          video={video}
-          cropNorm={cropNorm}
-          ratio={settings.ratio}
-        />
+        {settings.boxActive ? (
+          <ManualCropPreview
+            video={video}
+            cropNorm={cropNorm}
+            ratio={settings.ratio}
+          />
+        ) : (
+          <div className="flex aspect-[9/16] max-h-[420px] w-full max-w-[240px] items-center justify-center rounded-xl border border-dashed border-white/15 bg-black/50 text-center text-[11px] text-gray-500">
+            크롭 사각형이 꺼져 있습니다.
+            <br />
+            9:16 또는 1:1 버튼을 눌러 활성화하세요.
+          </div>
+        )}
         <p className="text-center text-[10px] text-gray-500">
           출력: {outputResolutionLabel(settings.ratio)} | 상태:{" "}
           {encoding
             ? "인코딩 중…"
             : cropReady
               ? "다운로드 준비 완료"
-              : "실시간 크롭 중"}
+              : settings.boxActive
+                ? "실시간 크롭 중"
+                : "크롭 박스 비활성"}
         </p>
       </div>
 

@@ -53,6 +53,8 @@ export type CropRatio = "9:16" | "1:1";
 
 export interface CropUiSettings {
   ratio: CropRatio;
+  /** 플레이어 크롭 사각형 표시 여부 (같은 비율 버튼 재클릭 시 false) */
+  boxActive: boolean;
   allowDrag: boolean;
   showGuides: boolean;
   fixCenter: boolean;

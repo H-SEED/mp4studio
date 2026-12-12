@@ -21,7 +21,13 @@ export function CropEncodingBar({
 }: CropEncodingBarProps) {
   if (!visible) return null;
 
-  const setRatio = (ratio: CropRatio) => onChange({ ...settings, ratio });
+  const onRatioClick = (ratio: CropRatio) => {
+    if (settings.ratio === ratio && settings.boxActive) {
+      onChange({ ...settings, boxActive: false });
+      return;
+    }
+    onChange({ ...settings, ratio, boxActive: true });
+  };
 
   return (
     <div className="panel-glass mx-auto mt-4 w-full max-w-5xl px-4 py-4">
@@ -36,9 +42,9 @@ export function CropEncodingBar({
       <div className="mb-3 flex flex-wrap gap-2">
         <button
           type="button"
-          onClick={() => setRatio("9:16")}
+          onClick={() => onRatioClick("9:16")}
           className={`flex flex-1 min-w-[10rem] items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-xs transition ${
-            settings.ratio === "9:16"
+            settings.ratio === "9:16" && settings.boxActive
               ? "border-neon bg-neon/10 text-neon shadow-neon-sm"
               : "border-white/10 bg-black/40 text-gray-400 hover:border-neon/30"
           }`}
@@ -51,9 +57,9 @@ export function CropEncodingBar({
         </button>
         <button
           type="button"
-          onClick={() => setRatio("1:1")}
+          onClick={() => onRatioClick("1:1")}
           className={`flex flex-1 min-w-[10rem] items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-xs transition ${
-            settings.ratio === "1:1"
+            settings.ratio === "1:1" && settings.boxActive
               ? "border-neon bg-neon/10 text-neon shadow-neon-sm"
               : "border-white/10 bg-black/40 text-gray-400 hover:border-neon/30"
           }`}
